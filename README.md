@@ -1,0 +1,152 @@
+# MSD
+
+A small console tool that signs in to **your own** My MSD account and shows your benefit payments, appointments and traffic-light status. It tells you what changed since the last time you ran it, and writes a log file so you can see what happened.
+
+## Quick start
+
+```
+dotnet run --project MSD -- --setup
+```
+
+Setup asks for your client number, date of birth and whether to save your PIN (typed as bullets), then signs in and asks for the verification code My MSD sends you. After that, just run `MSD` to see where things stand.
+
+## What it looks like
+
+Progress shows as a spinner that turns into a tick, and the result is laid out in boxed sections (colours are not shown here):
+
+```
+✓ Signing in
+✓ Loading your details
+
+╭────────────────────────────────────────────────────────────────╮
+│ MSD  ·  My MSD summary                                         │
+│ Checked Tue 24 Nov 2026, 8:51 pm                               │
+╰────────────────────────────────────────────────────────────────╯
+
+╭─ What changed ─────────────────────────────────────────────────╮
+│ ▲ Example benefit: next payment is now Thu 4 Dec 2026 (was Thu │
+│   27 Nov 2026)                                                 │
+╰────────────────────────────────────────────────────────────────╯
+
+╭─ Benefits ─────────────────────────────────────────────────────╮
+│ Example benefit                                                │
+│   Amount        $123.45                                        │
+│   Next payment  Thu 4 Dec 2026 · In 10 days                    │
+╰────────────────────────────────────────────────────────────────╯
+
+╭─ Appointments ─────────────────────────────────────────────────╮
+│ Example topic                                                  │
+│   When          Tue 1 Dec 2026, 11:30 am - 12:00 pm · In 7 days│
+│   With          N/A                                            │
+│   Where         Example Community Link                         │
+│   Address       Example Street, Example City                   │
+│   ID            123                                            │
+╰────────────────────────────────────────────────────────────────╯
+
+● Traffic light  GREEN
+```
+
+Anything the service doesn't give is shown as `N/A`.
+
+**Colour.** The program only colours specific parts: the `MSD` heading, benefit and appointment names and the box borders (cyan), amounts (green), "What changed" markers and a payment or appointment that is **Today** or **Tomorrow** (yellow or green), the traffic light (its own colour) and errors (red). Everything else, including the "Checked ..." line, has no colour set, so it uses your terminal's normal text colour. No text is greyed out. PIN entry shows a bullet per character. It uses only the built-in console colours, so it works in any Windows console. When output is redirected, `TERM=dumb`, or you pass `--plain`, it falls back to plain ASCII with no colour or spinner. Setting `NO_COLOR` turns off colour only; the boxes and spinner stay.
+
+## Commands
+
+| Option | What it does |
+|---|---|
+| `--setup` | Enter or change your details, then verify this device |
+| `--reset` | Forget the verified device and the saved snapshot (settings are kept) |
+| `--json` | Print `{ snapshot, changes }` as JSON on stdout. Prompts and messages go to stderr |
+| `--verbose` | Also print raw server responses (they contain personal data) and write debug detail to the log |
+| `--plain` | No colour, boxes or spinner (also automatic when output is redirected) |
+| `--pause` / `--no-pause` | Force or suppress "Press any key to exit". By default it waits at the end (so a double-clicked window stays open), unless output is redirected |
+
+Exit codes: `0` ok, `2` not set up or settings unreadable, `3` device needs verifying, `4` network or service problem, `5` login or code rejected, `64` bad arguments, `130` cancelled.
+
+## Change detection and the snapshot
+
+After every successful run the tool saves what it saw (your benefits, appointments and traffic light) to `last-snapshot.json`. That file is the **snapshot**. On the next run the new result is compared with it, and the differences are shown in the **What changed** box. Without a snapshot there would be nothing to compare against.
+
+You are told when:
+
+- a benefit's **next payment date** or **amount** changes (the date moves forward after each payment, so expect that after every pay day),
+- a benefit appears or disappears,
+- an appointment is **added, moved (date, end time or place) or removed** (appointments that have simply happened are ignored),
+- the **traffic-light status** changes.
+
+The first run only records a baseline and reports nothing. `--reset` deletes the snapshot, so the next run is a baseline again. The snapshot is stored only on your computer and is never sent anywhere.
+
+## Logging
+
+Each run writes to a daily log file in `%LOCALAPPDATA%\MSD\logs\` using Serilog. Log files use the `msd-yyyyMMdd.log` naming pattern and the 14 most recent daily files are retained. The application uses Microsoft `ILogger<T>` interfaces, with Serilog providing the file sink.
+
+```
+2026-11-24 20:51:03.412 +13:00 [INF] MSD 1.0.0 starting.
+2026-11-24 20:51:04.100 +13:00 [INF] Signed in.
+2026-11-24 20:51:05.002 +13:00 [INF] Loaded 1 benefit(s) and 1 appointment(s).
+2026-11-24 20:51:05.003 +13:00 [INF] 1 change(s) since the last run.
+2026-11-24 20:51:05.003 +13:00 [INF] Change: Next payment date updated
+2026-11-24 20:51:05.120 +13:00 [INF] Finished with exit code 0 in 2144 ms.
+```
+
+- It records key application events, errors with stack traces, HTTP status and timing, and a generic description of each change such as "Payment amount changed".
+- It never records your PIN, date of birth, client number, cookies, verification codes, CSRF token, response bodies, or the amounts, names and dates in the report.
+- Normal runs log at Information level. `--verbose` also logs Debug detail (every request's method, path, status and time).
+- Logging is provided by Serilog through Microsoft.Extensions.Logging. Do not log PINs, dates of birth, client numbers, cookies, CSRF tokens, or raw response bodies.
+
+## Where things are stored
+
+Everything is in `%LOCALAPPDATA%\MSD` (not the roaming folder, so it does not follow you between PCs). **Nothing is encrypted.** The files rely on your Windows account's normal folder permissions, so anything running as you, including malware, can read them.
+
+| File | Contents |
+|---|---|
+| `settings.json` | client number, date of birth, PIN (if you chose to save it), options. Plain, hand-editable JSON |
+| `device.json` | the "verified device" cookie, as JSON. It lets you skip the code, so treat it like a password |
+| `last-snapshot.json` | the last result (amounts, dates, appointments) for change detection |
+| `logs\` | the daily log files described above |
+
+**If you don't want your PIN on disk**, answer No to "Save your PIN on this computer?" in `--setup` (or set `"rememberPin": false`). You'll be asked for it each run. The device cookie is still saved, so someone with your files could skip the code step but would still need your PIN.
+
+If you ever think the files were exposed, change your PIN on My MSD, then run `MSD --reset`.
+
+## Settings
+
+`settings.json` looks like this:
+
+```json
+{
+  "clientNumber": "121212121",
+  "dateOfBirth": "20/03/1997",
+  "pin": "1234",
+  "rememberPin": true
+}
+```
+
+Type the date of birth as day/month/year, the way you do on the My MSD login page. It is sent to My MSD as `1997-03-20`. Dashes, dots, `20 Mar 1997` and `1997-03-20` are also accepted. Slash dates are always read day-first.
+
+## Things to know
+
+- The endpoints are undocumented (they are what the My MSD website calls) and could change without notice. Check the My MSD terms of use for automated access, and keep polling gentle. Repeated wrong PINs can lock the account.
+- The label for each benefit comes from the first of `benefitName`, `name`, `benefitType`, `type`, `description`, `displayName`, `title` that exists; otherwise it shows "Benefit 1", "Benefit 2". Run once with `--verbose` and add the right field name to `BenefitLabelKeys` in `SnapshotParser.cs` if needed.
+- Appointments use the `endDate` the service provides for the time range, and the location's address is shown on its own row. When no person is named for an appointment, "With" shows `N/A`.
+
+## Dependencies
+
+The application uses the following NuGet packages:
+
+- **Serilog** for structured logging.
+- **Serilog.Extensions.Logging** to integrate Serilog with Microsoft's `ILogger<T>` abstraction.
+- **Serilog.Sinks.File** to write daily rolling log files.
+
+The test project uses xUnit v3 (`xunit.v3`) and `Microsoft.NET.Test.Sdk` for unit testing.
+
+## First build
+
+Needs the .NET 10 SDK.
+
+```
+dotnet restore
+dotnet build
+dotnet test
+dotnet publish MSD -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+```

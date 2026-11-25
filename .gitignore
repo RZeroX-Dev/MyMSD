@@ -1,0 +1,20 @@
+# Visual Studio / Rider
+.vs/
+.idea/
+*.user
+*.suo
+
+# Build output
+bin/
+obj/
+publish/
+TestResults/
+
+# Never commit these (they are normally kept in %LOCALAPPDATA%\MSD, not in the repo)
+settings.json
+device.json
+last-snapshot.json
+history.csv
+logs/
+*.log
+*.ics
