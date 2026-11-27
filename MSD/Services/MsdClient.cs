@@ -75,7 +75,7 @@ internal sealed class MsdClient : IDisposable
         using var request = Build(HttpMethod.Get, "/rest/session", null, browserStyle: true);
         var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
         EnsureSuccess("Session lookup", status, responseBody);
-        return Js.Str(Js.Prop(Js.TryParse(responseBody), "csrfToken"));
+        return SafeJson.AsString(SafeJson.Property(SafeJson.TryParse(responseBody), "csrfToken"));
     }
 
     /// <summary>Asks My MSD to send a verification code. Returns the token to pass back with the code.</summary>
@@ -86,7 +86,7 @@ internal sealed class MsdClient : IDisposable
         var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
         EnsureSuccess("Sending the verification code", status, responseBody);
 
-        return Js.Str(Js.Prop(Js.TryParse(responseBody), "token"))
+        return SafeJson.AsString(SafeJson.Property(SafeJson.TryParse(responseBody), "token"))
             ?? throw new MsdApiException("My MSD did not return a verification token.");
     }
 
@@ -128,7 +128,7 @@ internal sealed class MsdClient : IDisposable
 
         EnsureSuccess($"Request to {path}", status, responseBody);
 
-        return Js.TryParse(responseBody)
+        return SafeJson.TryParse(responseBody)
             ?? throw new MsdApiException($"My MSD returned something that is not JSON for {path}. The website may have changed.");
     }
 
@@ -220,7 +220,7 @@ internal sealed class MsdClient : IDisposable
     }
 
     private static string? ErrorCode(string responseBody) =>
-        Js.Str(Js.Prop(Js.Prop(Js.TryParse(responseBody), "error"), "code"));
+        SafeJson.AsString(SafeJson.Property(SafeJson.Property(SafeJson.TryParse(responseBody), "error"), "code"));
 
     private static void EnsureSuccess(string what, HttpStatusCode status, string responseBody)
     {

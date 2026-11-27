@@ -16,7 +16,7 @@ internal static class SnapshotParser
     public static Snapshot Parse(JsonNode? client, JsonNode? appointments, JsonNode? benefits, DateTimeOffset now)
     {
         var benefitList = new List<BenefitInfo>();
-        if (Js.Prop(benefits, "benefits") is JsonArray benefitArray)
+        if (SafeJson.Property(benefits, "benefits") is JsonArray benefitArray)
         {
             var index = 0;
             foreach (var item in benefitArray)
@@ -28,19 +28,19 @@ internal static class SnapshotParser
                 }
 
                 var label = BenefitLabelKeys
-                    .Select(key => Js.Str(Js.Prop(item, key)))
+                    .Select(key => SafeJson.AsString(SafeJson.Property(item, key)))
                     .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
                     ?? $"Benefit {index}";
 
                 benefitList.Add(new BenefitInfo(
                     label,
-                    Js.Dec(Js.Prop(item, "bankPaymentAmount")),
-                    NzTime.Parse(Js.Str(Js.Prop(item, "nextPaymentDate")))));
+                    SafeJson.AsDecimal(SafeJson.Property(item, "bankPaymentAmount")),
+                    NzTime.Parse(SafeJson.AsString(SafeJson.Property(item, "nextPaymentDate")))));
             }
         }
 
         var appointmentList = new List<AppointmentInfo>();
-        if (Js.Prop(appointments, "appointments") is JsonArray appointmentArray)
+        if (SafeJson.Property(appointments, "appointments") is JsonArray appointmentArray)
         {
             foreach (var item in appointmentArray)
             {
@@ -49,24 +49,24 @@ internal static class SnapshotParser
                     continue;
                 }
 
-                var rawDate = Js.Str(Js.Prop(item, "date"));
-                var location = Js.Prop(item, "location");
-                var topic = Js.Str(Js.Prop(item, "topic"));
-                var id = Js.Str(Js.Prop(item, "id")) ?? $"{rawDate}|{topic}";
+                var rawDate = SafeJson.AsString(SafeJson.Property(item, "date"));
+                var location = SafeJson.Property(item, "location");
+                var topic = SafeJson.AsString(SafeJson.Property(item, "topic"));
+                var id = SafeJson.AsString(SafeJson.Property(item, "id")) ?? $"{rawDate}|{topic}";
 
                 appointmentList.Add(new AppointmentInfo(
                     id,
                     NzTime.Parse(rawDate),
                     rawDate,
                     topic,
-                    Js.Str(Js.Prop(item, "personMeeting")),
-                    Js.Str(Js.Prop(location, "name")),
-                    NzTime.Parse(Js.Str(Js.Prop(item, "endDate"))),
-                    JoinAddress(Js.Prop(location, "address"))));
+                    SafeJson.AsString(SafeJson.Property(item, "personMeeting")),
+                    SafeJson.AsString(SafeJson.Property(location, "name")),
+                    NzTime.Parse(SafeJson.AsString(SafeJson.Property(item, "endDate"))),
+                    JoinAddress(SafeJson.Property(location, "address"))));
             }
         }
 
-        var trafficLight = Js.Str(Js.Prop(client, "trafficLightStatus"));
+        var trafficLight = SafeJson.AsString(SafeJson.Property(client, "trafficLightStatus"));
         return new Snapshot(now, benefitList, appointmentList, trafficLight);
     }
 
@@ -76,14 +76,14 @@ internal static class SnapshotParser
         if (address is JsonArray lines)
         {
             var parts = lines
-                .Select(Js.Str)
+                .Select(SafeJson.AsString)
                 .Where(line => !string.IsNullOrWhiteSpace(line))
                 .Select(line => line!.Trim())
                 .ToList();
             return parts.Count == 0 ? null : string.Join(", ", parts);
         }
 
-        var single = Js.Str(address);
+        var single = SafeJson.AsString(address);
         return string.IsNullOrWhiteSpace(single) ? null : single.Trim();
     }
 }

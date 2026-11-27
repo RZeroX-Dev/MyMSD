@@ -16,14 +16,14 @@ internal static class JsonOptions
 }
 
 /// <summary>Tolerant accessors for JSON whose exact shape we don't control.</summary>
-internal static class Js
+internal static class SafeJson
 {
     /// <summary>Returns a property of an object node, or null for anything else (never throws).</summary>
-    public static JsonNode? Prop(JsonNode? node, string key) =>
+    public static JsonNode? Property(JsonNode? node, string key) =>
         node is JsonObject obj && obj.TryGetPropertyValue(key, out var value) ? value : null;
 
     /// <summary>String or number (or bool) rendered as text; null for objects, arrays and nulls.</summary>
-    public static string? Str(JsonNode? node) => node switch
+    public static string? AsString(JsonNode? node) => node switch
     {
         null => null,
         JsonValue v when v.TryGetValue<string>(out var s) => s,
@@ -31,8 +31,8 @@ internal static class Js
         _ => null,
     };
 
-    public static decimal? Dec(JsonNode? node) =>
-        decimal.TryParse(Str(node), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null;
+    public static decimal? AsDecimal(JsonNode? node) =>
+        decimal.TryParse(AsString(node), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null;
 
     public static JsonNode? TryParse(string? body)
     {
