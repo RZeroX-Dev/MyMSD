@@ -13,13 +13,13 @@ internal static class AtomicFile
     public static void WriteAllText(string path, string contents)
     {
         var fullPath = Path.GetFullPath(path);
-        var dir = Path.GetDirectoryName(fullPath)!;
-        Directory.CreateDirectory(dir);
+        var directory = Path.GetDirectoryName(fullPath)!;
+        Directory.CreateDirectory(directory);
 
-        var tmp = Path.Combine(dir, Path.GetFileName(fullPath) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        var tempPath = Path.Combine(directory, $"{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
         try
         {
-            var options = new FileStreamOptions
+            var streamOptions = new FileStreamOptions
             {
                 Mode = FileMode.CreateNew,
                 Access = FileAccess.Write,
@@ -28,22 +28,22 @@ internal static class AtomicFile
 
             if (!OperatingSystem.IsWindows())
             {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                streamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             }
 
-            using (var stream = new FileStream(tmp, options))
+            using (var stream = new FileStream(tempPath, streamOptions))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
             {
                 writer.Write(contents);
             }
 
-            File.Move(tmp, fullPath, overwrite: true);
+            File.Move(tempPath, fullPath, overwrite: true);
         }
         finally
         {
-            if (File.Exists(tmp))
+            if (File.Exists(tempPath))
             {
-                File.Delete(tmp);
+                File.Delete(tempPath);
             }
         }
     }

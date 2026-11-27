@@ -16,87 +16,91 @@ internal static class ChangeDetector
         }
 
         // Benefits, matched by label.
-        var oldBenefits = new Dictionary<string, BenefitInfo>();
-        foreach (var b in previous.Benefits)
+        var previousBenefits = new Dictionary<string, BenefitInfo>();
+        foreach (var benefit in previous.Benefits)
         {
-            oldBenefits.TryAdd(b.Label, b);
+            previousBenefits.TryAdd(benefit.Label, benefit);
         }
 
         var currentLabels = new HashSet<string>();
-        foreach (var b in current.Benefits)
+        foreach (var benefit in current.Benefits)
         {
-            currentLabels.Add(b.Label);
-            if (!oldBenefits.TryGetValue(b.Label, out var before))
+            currentLabels.Add(benefit.Label);
+            if (!previousBenefits.TryGetValue(benefit.Label, out var previousBenefit))
             {
                 changes.Add(new Change(
                     "A new benefit is listed",
-                    $"{b.Label}: new benefit ({Fmt.Money(b.Amount)}, next payment {Fmt.Day(b.NextPayment)})"));
+                    $"{benefit.Label}: new benefit ({Fmt.Money(benefit.Amount)}, next payment {Fmt.Day(benefit.NextPayment)})"));
                 continue;
             }
 
-            if (before.NextPayment != b.NextPayment)
+            if (previousBenefit.NextPayment != benefit.NextPayment)
             {
                 changes.Add(new Change(
                     "Next payment date updated",
-                    $"{b.Label}: next payment is now {Fmt.Day(b.NextPayment)} (was {Fmt.Day(before.NextPayment)})"));
+                    $"{benefit.Label}: next payment is now {Fmt.Day(benefit.NextPayment)} (was {Fmt.Day(previousBenefit.NextPayment)})"));
             }
 
-            if (before.Amount != b.Amount)
+            if (previousBenefit.Amount != benefit.Amount)
             {
                 changes.Add(new Change(
                     "Payment amount changed",
-                    $"{b.Label}: amount is now {Fmt.Money(b.Amount)} (was {Fmt.Money(before.Amount)})"));
+                    $"{benefit.Label}: amount is now {Fmt.Money(benefit.Amount)} (was {Fmt.Money(previousBenefit.Amount)})"));
             }
         }
 
-        foreach (var removed in oldBenefits.Values)
+        foreach (var removedBenefit in previousBenefits.Values)
         {
-            if (!currentLabels.Contains(removed.Label))
+            if (!currentLabels.Contains(removedBenefit.Label))
             {
-                changes.Add(new Change("A benefit is no longer listed", $"{removed.Label}: no longer listed"));
+                changes.Add(new Change("A benefit is no longer listed", $"{removedBenefit.Label}: no longer listed"));
             }
         }
 
         // Appointments, matched by id.
-        var oldAppointments = new Dictionary<string, AppointmentInfo>();
-        foreach (var a in previous.Appointments)
+        var previousAppointments = new Dictionary<string, AppointmentInfo>();
+        foreach (var appointment in previous.Appointments)
         {
-            oldAppointments.TryAdd(a.Id, a);
+            previousAppointments.TryAdd(appointment.Id, appointment);
         }
 
         var currentIds = new HashSet<string>();
-        foreach (var a in current.Appointments)
+        foreach (var appointment in current.Appointments)
         {
-            currentIds.Add(a.Id);
-            if (!oldAppointments.TryGetValue(a.Id, out var before))
+            currentIds.Add(appointment.Id);
+            if (!previousAppointments.TryGetValue(appointment.Id, out var previousAppointment))
             {
-                changes.Add(new Change("A new appointment was added", $"New appointment: {Fmt.Appointment(a)}"));
+                changes.Add(new Change("A new appointment was added", $"New appointment: {Fmt.Appointment(appointment)}"));
                 continue;
             }
 
-            if (before.Date != a.Date || before.EndDate != a.EndDate || before.Location != a.Location
-                || before.Address != a.Address || before.With != a.With || before.Topic != a.Topic)
+            if (previousAppointment.Date != appointment.Date
+                || previousAppointment.EndDate != appointment.EndDate
+                || previousAppointment.Location != appointment.Location
+                || previousAppointment.Address != appointment.Address
+                || previousAppointment.With != appointment.With
+                || previousAppointment.Topic != appointment.Topic)
             {
                 changes.Add(new Change(
                     "An appointment changed",
-                    $"Appointment changed: now {Fmt.Appointment(a)} (was {Fmt.Appointment(before)})"));
+                    $"Appointment changed: now {Fmt.Appointment(appointment)} (was {Fmt.Appointment(previousAppointment)})"));
             }
         }
 
-        foreach (var gone in oldAppointments.Values)
+        foreach (var removedAppointment in previousAppointments.Values)
         {
-            if (currentIds.Contains(gone.Id))
+            if (currentIds.Contains(removedAppointment.Id))
             {
                 continue;
             }
 
             // Appointments that have simply happened drop off the list; that is not news.
-            if (gone.Date is { } scheduled && scheduled <= current.TakenAt)
+            if (removedAppointment.Date is { } scheduled && scheduled <= current.TakenAt)
             {
                 continue;
             }
 
-            changes.Add(new Change("An appointment was removed", $"Appointment no longer listed: {Fmt.Appointment(gone)}"));
+            changes.Add(new Change("An appointment was removed", $"Appointment no longer listed: {Fmt.Appointment(removedAppointment)}"));
         }
 
         if (!string.Equals(previous.TrafficLight, current.TrafficLight, StringComparison.OrdinalIgnoreCase))

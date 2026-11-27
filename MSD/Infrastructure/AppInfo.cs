@@ -11,16 +11,16 @@ internal static class AppInfo
 
     private static string ReadVersion()
     {
-        var info = typeof(AppInfo).Assembly
+        var informationalVersion = typeof(AppInfo).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
-        if (string.IsNullOrWhiteSpace(info))
+        if (string.IsNullOrWhiteSpace(informationalVersion))
         {
             return "1.0.0";
         }
 
         // "1.0.0+abc123" -> "1.0.0"
-        var plus = info.IndexOf('+', StringComparison.Ordinal);
-        return plus >= 0 ? info[..plus] : info;
+        var buildMetadataStart = informationalVersion.IndexOf('+', StringComparison.Ordinal);
+        return buildMetadataStart >= 0 ? informationalVersion[..buildMetadataStart] : informationalVersion;
     }
 }

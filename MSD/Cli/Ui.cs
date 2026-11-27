@@ -35,22 +35,22 @@ internal static class Ui
 
     public static void Info(string message)
     {
-        Err.WriteLine(new Seg(Err.Dot + " ", ConsoleColor.Cyan), new Seg(message));
+        Err.WriteLine(new Seg($"{Err.Dot} ", ConsoleColor.Cyan), new Seg(message));
     }
 
     public static void Success(string message)
     {
-        Err.WriteLine(new Seg(Err.Ok + " ", ConsoleColor.Green), new Seg(message));
+        Err.WriteLine(new Seg($"{Err.Ok} ", ConsoleColor.Green), new Seg(message));
     }
 
     public static void Warn(string message)
     {
-        Err.WriteLine(new Seg(Err.Warn + " ", ConsoleColor.Yellow), new Seg(message));
+        Err.WriteLine(new Seg($"{Err.Warn} ", ConsoleColor.Yellow), new Seg(message));
     }
 
     public static void Error(string message)
     {
-        Err.WriteLine(new Seg(Err.Fail + " ", ConsoleColor.Red), new Seg(message, ConsoleColor.Red));
+        Err.WriteLine(new Seg($"{Err.Fail} ", ConsoleColor.Red), new Seg(message, ConsoleColor.Red));
     }
 
     /// <summary>Raw server responses. May contain personal data, so only shown with --verbose.</summary>
@@ -105,7 +105,7 @@ internal static class Ui
             return (Console.ReadLine() ?? string.Empty).Trim();
         }
 
-        var sb = new StringBuilder();
+        var secret = new StringBuilder();
         while (true)
         {
             var key = Console.ReadKey(intercept: true);
@@ -116,9 +116,9 @@ internal static class Ui
 
             if (key.Key == ConsoleKey.Backspace)
             {
-                if (sb.Length > 0)
+                if (secret.Length > 0)
                 {
-                    sb.Length--;
+                    secret.Length--;
                     Console.Error.Write("\b \b");
                 }
 
@@ -127,13 +127,13 @@ internal static class Ui
 
             if (!char.IsControl(key.KeyChar))
             {
-                sb.Append(key.KeyChar);
+                secret.Append(key.KeyChar);
                 Console.Error.Write(Err.Mask);
             }
         }
 
         Console.Error.WriteLine();
-        return sb.ToString().Trim();
+        return secret.ToString().Trim();
     }
 
     // ---- Progress -------------------------------------------------------------------------
@@ -163,25 +163,25 @@ internal static class Ui
 
         var theme = Err;
         var frames = theme.SpinnerFrames;
-        using var stop = new CancellationTokenSource();
+        using var stopSignal = new CancellationTokenSource();
         SetCursorVisible(false);
 
         var spinner = Task.Run(async () =>
         {
-            var i = 0;
-            while (!stop.IsCancellationRequested)
+            var frameIndex = 0;
+            while (!stopSignal.IsCancellationRequested)
             {
                 Console.Error.Write("\r");
-                theme.Write(new Seg(frames[i++ % frames.Length], ConsoleColor.Cyan), new Seg(" " + message + "..."));
+                theme.Write(new Seg(frames[frameIndex++ % frames.Length], ConsoleColor.Cyan), new Seg($" {message}..."));
                 await Task.Delay(80).ConfigureAwait(false);
             }
         });
 
         async Task StopAsync()
         {
-            stop.Cancel();
+            stopSignal.Cancel();
             await spinner.ConfigureAwait(false);
-            Console.Error.Write("\r" + new string(' ', message.Length + 8) + "\r");
+            Console.Error.Write($"\r{new string(' ', message.Length + 8)}\r");
             SetCursorVisible(true);
         }
 
@@ -193,7 +193,7 @@ internal static class Ui
         catch
         {
             await StopAsync().ConfigureAwait(false);
-            theme.WriteLine(new Seg(theme.Fail + " ", ConsoleColor.Red), new Seg(message));
+            theme.WriteLine(new Seg($"{theme.Fail} ", ConsoleColor.Red), new Seg(message));
             throw;
         }
 

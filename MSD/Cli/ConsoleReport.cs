@@ -9,52 +9,52 @@ internal static class ConsoleReport
 
     public static void Print(Snapshot snapshot, IReadOnlyList<Change> changes)
     {
-        var t = Theme.Out;
+        var theme = Theme.Out;
         var now = snapshot.TakenAt;
 
-        t.WriteLine();
-        t.Panel(
+        theme.WriteLine();
+        theme.Panel(
             null,
             ConsoleColor.Cyan,
             [
-                [new Seg("MSD", ConsoleColor.Cyan), new Seg($"  {t.Sep}  "), new Seg("My MSD summary")],
+                [new Seg("MSD", ConsoleColor.Cyan), new Seg($"  {theme.Sep}  "), new Seg("My MSD summary")],
                 [new Seg($"Checked {Fmt.Moment(now)}")],
             ]);
 
         if (changes.Count > 0)
         {
-            t.WriteLine();
+            theme.WriteLine();
             PrintChanges(changes);
         }
 
-        t.WriteLine();
-        t.Panel("Benefits", ConsoleColor.Cyan, BenefitLines(t, snapshot, now));
+        theme.WriteLine();
+        theme.Panel("Benefits", ConsoleColor.Cyan, BenefitLines(theme, snapshot, now));
 
-        t.WriteLine();
-        t.Panel("Appointments", ConsoleColor.Cyan, AppointmentLines(t, snapshot, now));
+        theme.WriteLine();
+        theme.Panel("Appointments", ConsoleColor.Cyan, AppointmentLines(theme, snapshot, now));
 
-        t.WriteLine();
+        theme.WriteLine();
         if (snapshot.TrafficLight is null)
         {
-            t.WriteLine(new Seg("No traffic light status found."));
+            theme.WriteLine(new Seg("No traffic light status found."));
         }
         else
         {
             var colour = ColourFor(snapshot.TrafficLight);
-            t.WriteLine(
-                new Seg(t.Dot + " ", colour),
+            theme.WriteLine(
+                new Seg($"{theme.Dot} ", colour),
                 new Seg("Traffic light  "),
                 new Seg(snapshot.TrafficLight, colour));
         }
 
-        t.WriteLine();
+        theme.WriteLine();
     }
 
     public static void PrintChanges(IReadOnlyList<Change> changes)
     {
-        var t = Theme.Out;
+        var theme = Theme.Out;
         var lines = new List<Seg[]>();
-        var wrapWidth = t.Width - 4 - 2;
+        var wrapWidth = theme.Width - 4 - 2;
 
         foreach (var change in changes)
         {
@@ -63,17 +63,17 @@ internal static class ConsoleReport
             {
                 lines.Add(
                 [
-                    first ? new Seg(t.Warn + " ", ConsoleColor.Yellow) : new Seg("  "),
+                    first ? new Seg($"{theme.Warn} ", ConsoleColor.Yellow) : new Seg("  "),
                     new Seg(text),
                 ]);
                 first = false;
             }
         }
 
-        t.Panel("What changed", ConsoleColor.Yellow, lines);
+        theme.Panel("What changed", ConsoleColor.Yellow, lines);
     }
 
-    private static List<Seg[]> BenefitLines(Theme t, Snapshot snapshot, DateTimeOffset now)
+    private static List<Seg[]> BenefitLines(Theme theme, Snapshot snapshot, DateTimeOffset now)
     {
         var lines = new List<Seg[]>();
         if (snapshot.Benefits.Count == 0)
@@ -82,23 +82,23 @@ internal static class ConsoleReport
             return lines;
         }
 
-        foreach (var b in snapshot.Benefits)
+        foreach (var benefit in snapshot.Benefits)
         {
             if (lines.Count > 0)
             {
                 lines.Add([]);
             }
 
-            lines.Add([new Seg(b.Label, ConsoleColor.Cyan)]);
-            lines.Add(Row("Amount", b.Amount is null ? new Seg("N/A") : new Seg(Fmt.Money(b.Amount), ConsoleColor.Green)));
+            lines.Add([new Seg(benefit.Label, ConsoleColor.Cyan)]);
+            lines.Add(Row("Amount", benefit.Amount is null ? new Seg("N/A") : new Seg(Fmt.Money(benefit.Amount), ConsoleColor.Green)));
 
-            if (b.NextPayment is { } d)
+            if (benefit.NextPayment is { } nextPayment)
             {
-                var relative = Fmt.Relative(d, now);
+                var relative = Fmt.Relative(nextPayment, now);
                 lines.Add(Row(
                     "Next payment",
-                    new Seg(Fmt.Day(d)),
-                    new Seg($" {t.Sep} "),
+                    new Seg(Fmt.Day(nextPayment)),
+                    new Seg($" {theme.Sep} "),
                     new Seg(relative, RelativeColour(relative, ConsoleColor.Green))));
             }
             else
@@ -110,7 +110,7 @@ internal static class ConsoleReport
         return lines;
     }
 
-    private static List<Seg[]> AppointmentLines(Theme t, Snapshot snapshot, DateTimeOffset now)
+    private static List<Seg[]> AppointmentLines(Theme theme, Snapshot snapshot, DateTimeOffset now)
     {
         var lines = new List<Seg[]>();
         if (snapshot.Appointments.Count == 0)
@@ -119,33 +119,33 @@ internal static class ConsoleReport
             return lines;
         }
 
-        foreach (var a in snapshot.Appointments)
+        foreach (var appointment in snapshot.Appointments)
         {
             if (lines.Count > 0)
             {
                 lines.Add([]);
             }
 
-            lines.Add([new Seg(a.Topic ?? "Appointment", ConsoleColor.Cyan)]);
+            lines.Add([new Seg(appointment.Topic ?? "Appointment", ConsoleColor.Cyan)]);
 
-            if (a.Date is { } d)
+            if (appointment.Date is { } start)
             {
-                var relative = Fmt.Relative(d, now);
+                var relative = Fmt.Relative(start, now);
                 lines.Add(Row(
                     "When",
-                    new Seg(Fmt.TimeRange(d, a.EndDate)),
-                    new Seg($" {t.Sep} "),
+                    new Seg(Fmt.TimeRange(start, appointment.EndDate)),
+                    new Seg($" {theme.Sep} "),
                     new Seg(relative, RelativeColour(relative, ConsoleColor.Yellow))));
             }
             else
             {
-                lines.Add(Row("When", new Seg(a.RawDate ?? "N/A")));
+                lines.Add(Row("When", new Seg(appointment.RawDate ?? "N/A")));
             }
 
-            lines.Add(Row("With", Value(a.With)));
-            lines.Add(Row("Where", Value(a.Location)));
-            lines.Add(Row("Address", Value(a.Address)));
-            lines.Add(Row("ID", new Seg(a.Id)));
+            lines.Add(Row("With", Value(appointment.With)));
+            lines.Add(Row("Where", Value(appointment.Location)));
+            lines.Add(Row("Address", Value(appointment.Address)));
+            lines.Add(Row("ID", new Seg(appointment.Id)));
         }
 
         return lines;
@@ -155,7 +155,7 @@ internal static class ConsoleReport
         string.IsNullOrWhiteSpace(text) ? new Seg("N/A") : new Seg(text);
 
     private static Seg[] Row(string label, params Seg[] value) =>
-        [new Seg("  " + label.PadRight(LabelWidth)), .. value];
+        [new Seg($"  {label.PadRight(LabelWidth)}"), .. value];
 
     /// <summary>"Today" or "Tomorrow" is highlighted; everything else uses the normal colour.</summary>
     private static ConsoleColor? RelativeColour(string relative, ConsoleColor highlight) =>
@@ -163,20 +163,20 @@ internal static class ConsoleReport
 
     private static ConsoleColor? ColourFor(string status)
     {
-        var s = status.ToLowerInvariant();
-        if (s.Contains("green", StringComparison.Ordinal))
+        var lowered = status.ToLowerInvariant();
+        if (lowered.Contains("green", StringComparison.Ordinal))
         {
             return ConsoleColor.Green;
         }
 
-        if (s.Contains("red", StringComparison.Ordinal))
+        if (lowered.Contains("red", StringComparison.Ordinal))
         {
             return ConsoleColor.Red;
         }
 
-        if (s.Contains("amber", StringComparison.Ordinal)
-            || s.Contains("orange", StringComparison.Ordinal)
-            || s.Contains("yellow", StringComparison.Ordinal))
+        if (lowered.Contains("amber", StringComparison.Ordinal)
+            || lowered.Contains("orange", StringComparison.Ordinal)
+            || lowered.Contains("yellow", StringComparison.Ordinal))
         {
             return ConsoleColor.Yellow;
         }

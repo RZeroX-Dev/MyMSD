@@ -90,17 +90,17 @@ internal sealed class Theme(bool color, bool unicode, bool isError = false, Text
     public void Write(params Seg[] segments)
     {
         var writer = Writer;
-        foreach (var s in segments)
+        foreach (var segment in segments)
         {
-            if (_color && s.Color is { } colour)
+            if (_color && segment.Color is { } colour)
             {
                 Console.ForegroundColor = colour;
-                writer.Write(s.Text);
+                writer.Write(segment.Text);
                 Console.ResetColor();
             }
             else
             {
-                writer.Write(s.Text);
+                writer.Write(segment.Text);
             }
         }
     }
@@ -114,34 +114,36 @@ internal sealed class Theme(bool color, bool unicode, bool isError = false, Text
     /// <summary>A rounded box with an optional title. Lines longer than the box are cut with an ellipsis.</summary>
     public void Panel(string? title, ConsoleColor border, IReadOnlyList<Seg[]> lines)
     {
-        var width = Width;
-        var inner = width - 4;
+        var panelWidth = Width;
+        var innerWidth = panelWidth - 4;
+        var edge = new string(Horizontal, panelWidth - 2);
 
         if (string.IsNullOrEmpty(title))
         {
-            WriteLine(new Seg(TopLeft + new string(Horizontal, width - 2) + TopRight, border));
+            WriteLine(new Seg($"{TopLeft}{edge}{TopRight}", border));
         }
         else
         {
-            var fill = Math.Max(1, width - 5 - title.Length);
+            var fillWidth = Math.Max(1, panelWidth - 5 - title.Length);
             WriteLine(
-                new Seg(TopLeft + Horizontal + " ", border),
+                new Seg($"{TopLeft}{Horizontal} ", border),
                 new Seg(title, border),
-                new Seg(" " + new string(Horizontal, fill) + TopRight, border));
+                new Seg($" {new string(Horizontal, fillWidth)}{TopRight}", border));
         }
 
         foreach (var line in lines)
         {
-            var fitted = Fit(line, inner);
-            var used = fitted.Sum(s => s.Text.Length);
-            var parts = new List<Seg> { new(Vertical + " ", border) };
-            parts.AddRange(fitted);
-            parts.Add(new Seg(new string(' ', Math.Max(0, inner - used)) + " "));
-            parts.Add(new Seg(Vertical, border));
-            WriteLine([.. parts]);
+            var fitted = Fit(line, innerWidth);
+            var usedWidth = fitted.Sum(segment => segment.Text.Length);
+            var padding = new string(' ', Math.Max(0, innerWidth - usedWidth));
+            var rowSegments = new List<Seg> { new($"{Vertical} ", border) };
+            rowSegments.AddRange(fitted);
+            rowSegments.Add(new Seg($"{padding} "));
+            rowSegments.Add(new Seg(Vertical, border));
+            WriteLine([.. rowSegments]);
         }
 
-        WriteLine(new Seg(BottomLeft + new string(Horizontal, width - 2) + BottomRight, border));
+        WriteLine(new Seg($"{BottomLeft}{edge}{BottomRight}", border));
     }
 
     /// <summary>Greedy word wrap. A single word longer than <paramref name="width"/> is left whole.</summary>
@@ -170,31 +172,31 @@ internal sealed class Theme(bool color, bool unicode, bool isError = false, Text
         }
     }
 
-    private IReadOnlyList<Seg> Fit(Seg[] line, int max)
+    private IReadOnlyList<Seg> Fit(Seg[] line, int maxWidth)
     {
-        if (line.Sum(s => s.Text.Length) <= max)
+        if (line.Sum(segment => segment.Text.Length) <= maxWidth)
         {
             return line;
         }
 
         var result = new List<Seg>();
-        var left = max - Ellipsis.Length;
-        foreach (var s in line)
+        var remaining = maxWidth - Ellipsis.Length;
+        foreach (var segment in line)
         {
-            if (left <= 0)
+            if (remaining <= 0)
             {
                 break;
             }
 
-            if (s.Text.Length <= left)
+            if (segment.Text.Length <= remaining)
             {
-                result.Add(s);
-                left -= s.Text.Length;
+                result.Add(segment);
+                remaining -= segment.Text.Length;
             }
             else
             {
-                result.Add(s with { Text = s.Text[..left] });
-                left = 0;
+                result.Add(segment with { Text = segment.Text[..remaining] });
+                remaining = 0;
             }
         }
 

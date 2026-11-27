@@ -7,7 +7,7 @@ namespace MSD.Tests;
 
 public sealed class StorageTests : IDisposable
 {
-    private readonly string _dir = Path.Combine(Path.GetTempPath(), "msd-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), $"msd-tests-{Guid.NewGuid():N}");
 
     public StorageTests() => Directory.CreateDirectory(_dir);
 

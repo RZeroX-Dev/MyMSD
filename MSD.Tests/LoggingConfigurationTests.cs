@@ -6,7 +6,7 @@ namespace MSD.Tests;
 
 public sealed class LoggingConfigurationTests : IDisposable
 {
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "msd-serilog-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), $"msd-serilog-tests-{Guid.NewGuid():N}");
 
     public void Dispose()
     {

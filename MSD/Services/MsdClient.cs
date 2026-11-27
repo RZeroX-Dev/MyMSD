@@ -19,6 +19,9 @@ internal sealed class MsdClient : IDisposable
     private static readonly Uri BaseUri = new("https://my.msd.govt.nz");
     private const int MaxGetAttempts = 3;
 
+    private const string LoginRejectedAdvice =
+        "Check your client number, date of birth and PIN with `MSD --setup`. Repeated wrong PINs can lock your account, so don't retry in a loop.";
+
     private readonly CookieContainer _cookies = new();
     private readonly HttpClient _http;
     private readonly ILogger<MsdClient> _logger;
@@ -52,20 +55,17 @@ internal sealed class MsdClient : IDisposable
     public async Task LoginAsync(string clientNumber, string dateOfBirth, string pin, CancellationToken ct)
     {
         using var request = Build(HttpMethod.Post, "/session/login/pin", LoginBody(clientNumber, dateOfBirth, pin), browserStyle: true);
-        var (status, text) = await SendAsync(request, ct).ConfigureAwait(false);
+        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
 
         if (status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
             or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
         {
-            var code = ErrorCode(text);
-            var message = $"My MSD rejected the login (HTTP {(int)status}{(code is null ? "" : ", " + code)}). "
-                + "Check your client number, date of birth and PIN with `MSD --setup`. "
-                + "Repeated wrong PINs can lock your account, so don't retry in a loop.";
-
-            throw new MsdAuthException(message);
+            var errorCode = ErrorCode(responseBody);
+            var errorSuffix = errorCode is null ? "" : $", {errorCode}";
+            throw new MsdAuthException($"My MSD rejected the login (HTTP {(int)status}{errorSuffix}). {LoginRejectedAdvice}");
         }
 
-        EnsureSuccess("Login", status, text);
+        EnsureSuccess("Login", status, responseBody);
         _logger.LogInformation("Signed in.");
     }
 
@@ -73,48 +73,48 @@ internal sealed class MsdClient : IDisposable
     public async Task<string?> GetCsrfTokenAsync(CancellationToken ct)
     {
         using var request = Build(HttpMethod.Get, "/rest/session", null, browserStyle: true);
-        var (status, text) = await SendAsync(request, ct).ConfigureAwait(false);
-        EnsureSuccess("Session lookup", status, text);
-        return Js.Str(Js.Prop(Js.TryParse(text), "csrfToken"));
+        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        EnsureSuccess("Session lookup", status, responseBody);
+        return Js.Str(Js.Prop(Js.TryParse(responseBody), "csrfToken"));
     }
 
     /// <summary>Asks My MSD to send a verification code. Returns the token to pass back with the code.</summary>
     public async Task<string> SendDeviceCodeAsync(string csrfToken, CancellationToken ct)
     {
-        var body = new { verifyUsing = "", token = "", rememberDevice = true, csrfToken };
-        using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/send-code", body, browserStyle: true);
-        var (status, text) = await SendAsync(request, ct).ConfigureAwait(false);
-        EnsureSuccess("Sending the verification code", status, text);
+        var requestBody = new { verifyUsing = "", token = "", rememberDevice = true, csrfToken };
+        using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/send-code", requestBody, browserStyle: true);
+        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        EnsureSuccess("Sending the verification code", status, responseBody);
 
-        return Js.Str(Js.Prop(Js.TryParse(text), "token"))
+        return Js.Str(Js.Prop(Js.TryParse(responseBody), "token"))
             ?? throw new MsdApiException("My MSD did not return a verification token.");
     }
 
     /// <summary>True if the code was accepted, false if it was wrong. Anything else throws.</summary>
     public async Task<bool> VerifyDeviceCodeAsync(string csrfToken, string token, string code, CancellationToken ct)
     {
-        var body = new { code, token, rememberDevice = true, csrfToken };
-        using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/verify-code", body, browserStyle: true);
-        var (status, text) = await SendAsync(request, ct).ConfigureAwait(false);
+        var requestBody = new { code, token, rememberDevice = true, csrfToken };
+        using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/verify-code", requestBody, browserStyle: true);
+        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
 
         if ((int)status is >= 200 and < 300)
         {
             return true;
         }
 
-        if (status == HttpStatusCode.BadRequest && ErrorCode(text) == "err.invalid_code")
+        if (status == HttpStatusCode.BadRequest && ErrorCode(responseBody) == "err.invalid_code")
         {
             return false;
         }
 
-        EnsureSuccess("Verifying the code", status, text);
+        EnsureSuccess("Verifying the code", status, responseBody);
         return false;
     }
 
     /// <summary>GET a data endpoint (retries network errors and 5xx a couple of times).</summary>
     public async Task<JsonNode?> GetDataAsync(string path, CancellationToken ct)
     {
-        var (status, text) = await GetWithRetryAsync(path, ct).ConfigureAwait(false);
+        var (status, responseBody) = await GetWithRetryAsync(path, ct).ConfigureAwait(false);
 
         if (status == HttpStatusCode.Forbidden)
         {
@@ -126,9 +126,9 @@ internal sealed class MsdClient : IDisposable
             throw new MsdAuthException("My MSD said the session is not signed in (HTTP 401).");
         }
 
-        EnsureSuccess($"Request to {path}", status, text);
+        EnsureSuccess($"Request to {path}", status, responseBody);
 
-        return Js.TryParse(text)
+        return Js.TryParse(responseBody)
             ?? throw new MsdApiException($"My MSD returned something that is not JSON for {path}. The website may have changed.");
     }
 
@@ -197,7 +197,7 @@ internal sealed class MsdClient : IDisposable
         try
         {
             using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var responseBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
             // Only the method, path, status and timing are logged, never headers or bodies.
             if (_logger.IsEnabled(LogLevel.Debug))
@@ -205,8 +205,8 @@ internal sealed class MsdClient : IDisposable
                 _logger.LogDebug("{Method} {Path} -> {StatusCode} in {ElapsedMilliseconds} ms", request.Method, path, (int)response.StatusCode, stopwatch.ElapsedMilliseconds);
             }
 
-            Ui.Verbose($"{request.Method} {path} -> {(int)response.StatusCode}", text);
-            return (response.StatusCode, text);
+            Ui.Verbose($"{request.Method} {path} -> {(int)response.StatusCode}", responseBody);
+            return (response.StatusCode, responseBody);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
@@ -219,10 +219,10 @@ internal sealed class MsdClient : IDisposable
         }
     }
 
-    private static string? ErrorCode(string body) =>
-        Js.Str(Js.Prop(Js.Prop(Js.TryParse(body), "error"), "code"));
+    private static string? ErrorCode(string responseBody) =>
+        Js.Str(Js.Prop(Js.Prop(Js.TryParse(responseBody), "error"), "code"));
 
-    private static void EnsureSuccess(string what, HttpStatusCode status, string body)
+    private static void EnsureSuccess(string what, HttpStatusCode status, string responseBody)
     {
         if ((int)status is >= 200 and < 300)
         {
@@ -234,7 +234,8 @@ internal sealed class MsdClient : IDisposable
             throw new MsdApiException($"{what} was refused because My MSD is rate limiting requests. Try again later.");
         }
 
-        var code = ErrorCode(body);
-        throw new MsdApiException($"{what} failed: HTTP {(int)status} {status}{(code is null ? "" : $" ({code})")}.");
+        var errorCode = ErrorCode(responseBody);
+        var errorSuffix = errorCode is null ? "" : $" ({errorCode})";
+        throw new MsdApiException($"{what} failed: HTTP {(int)status} {status}{errorSuffix}.");
     }
 }

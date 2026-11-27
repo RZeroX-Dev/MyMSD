@@ -34,30 +34,30 @@ internal sealed class Options
 
     public static Options Parse(string[] args, out string? error)
     {
-        var o = new Options();
-        for (var i = 0; i < args.Length; i++)
+        var parsed = new Options();
+        foreach (var arg in args)
         {
-            switch (args[i].ToLowerInvariant())
+            switch (arg.ToLowerInvariant())
             {
-                case "--setup": o.Setup = true; break;
-                case "--reset": o.Reset = true; break;
-                case "--json": o.Json = true; break;
-                case "--verbose": o.Verbose = true; break;
-                case "--plain": o.Plain = true; break;
-                case "--pause": o.Pause = true; break;
-                case "--no-pause": o.Pause = false; break;
+                case "--setup": parsed.Setup = true; break;
+                case "--reset": parsed.Reset = true; break;
+                case "--json": parsed.Json = true; break;
+                case "--verbose": parsed.Verbose = true; break;
+                case "--plain": parsed.Plain = true; break;
+                case "--pause": parsed.Pause = true; break;
+                case "--no-pause": parsed.Pause = false; break;
                 case "-h":
                 case "-?":
                 case "--help":
-                    o.Help = true;
+                    parsed.Help = true;
                     break;
                 default:
-                    error = $"Unknown option: {args[i]}";
-                    return o;
+                    error = $"Unknown option: {arg}";
+                    return parsed;
             }
         }
 
         error = null;
-        return o;
+        return parsed;
     }
 }

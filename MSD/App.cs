@@ -114,12 +114,12 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
                 return ExitCodes.Config;
             }
 
-            var previousClient = settings?.ClientNumber ?? "";
+            var previousClientNumber = settings?.ClientNumber ?? "";
             settings = Wizard.Run(settings ?? new Settings());
             settingsStore.Save(settings);
             Ui.Success($"Saved settings to {AppPaths.Settings}");
 
-            if (previousClient.Length > 0 && previousClient != settings.ClientNumber)
+            if (previousClientNumber.Length > 0 && previousClientNumber != settings.ClientNumber)
             {
                 // The saved device and snapshot belong to a different account.
                 deviceStore.Clear();
@@ -154,9 +154,9 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         var snapshot = await FetchSnapshotAsync(settings, dateOfBirth, pin, deviceStore, loggerFactory, ct).ConfigureAwait(false);
         logger.LogInformation("Loaded {BenefitCount} benefit(s) and {AppointmentCount} appointment(s).", snapshot.Benefits.Count, snapshot.Appointments.Count);
 
-        var previous = snapshotStore.Load();
-        var changes = ChangeDetector.Diff(previous, snapshot);
-        if (previous is null)
+        var previousSnapshot = snapshotStore.Load();
+        var changes = ChangeDetector.Diff(previousSnapshot, snapshot);
+        if (previousSnapshot is null)
         {
             logger.LogInformation("No earlier snapshot, so this run is the baseline.");
         }
@@ -197,12 +197,12 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
     private static async Task<Snapshot> FetchSnapshotAsync(
         Settings settings, string dateOfBirth, string pin, DeviceStore deviceStore, ILoggerFactory loggerFactory, CancellationToken ct)
     {
-        var cookie = deviceStore.Load();
+        var deviceCookie = deviceStore.Load();
 
         while (true)
         {
-            var usedSavedCookie = !string.IsNullOrEmpty(cookie);
-            using var client = new MsdClient(cookie, loggerFactory.CreateLogger<MsdClient>());
+            var usedSavedCookie = !string.IsNullOrEmpty(deviceCookie);
+            using var client = new MsdClient(deviceCookie, loggerFactory.CreateLogger<MsdClient>());
 
             var csrfToken = await Ui.WorkAsync("Signing in", async () =>
             {
@@ -224,11 +224,11 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
 
                 await VerifyDeviceAsync(client, csrfToken, ct).ConfigureAwait(false);
 
-                var issued = client.VerifiedDeviceCookie;
-                if (!string.IsNullOrEmpty(issued))
+                var issuedCookie = client.VerifiedDeviceCookie;
+                if (!string.IsNullOrEmpty(issuedCookie))
                 {
-                    deviceStore.Save(issued);
-                    cookie = issued;
+                    deviceStore.Save(issuedCookie);
+                    deviceCookie = issuedCookie;
                 }
                 else
                 {
@@ -241,10 +241,10 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
                 var snapshot = await Ui.WorkAsync("Loading your details", () => LoadSnapshotAsync(client, ct)).ConfigureAwait(false);
 
                 // The server may rotate the cookie; keep the newest one.
-                var latest = client.VerifiedDeviceCookie;
-                if (!string.IsNullOrEmpty(latest) && latest != cookie)
+                var latestCookie = client.VerifiedDeviceCookie;
+                if (!string.IsNullOrEmpty(latestCookie) && latestCookie != deviceCookie)
                 {
-                    deviceStore.Save(latest);
+                    deviceStore.Save(latestCookie);
                 }
 
                 return snapshot;
@@ -253,20 +253,20 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
             {
                 Ui.Warn("The saved device verification has expired. Verifying again.");
                 deviceStore.Clear();
-                cookie = null;
+                deviceCookie = null;
             }
         }
     }
 
     private static async Task<Snapshot> LoadSnapshotAsync(MsdClient client, CancellationToken ct)
     {
-        var clientTask = client.GetDataAsync("/rest/client", ct);
+        var clientDetailsTask = client.GetDataAsync("/rest/client", ct);
         var appointmentsTask = client.GetDataAsync("/rest/appointments", ct);
         var benefitsTask = client.GetDataAsync("/rest/benefits/summary", ct);
-        await Task.WhenAll(clientTask, appointmentsTask, benefitsTask).ConfigureAwait(false);
+        await Task.WhenAll(clientDetailsTask, appointmentsTask, benefitsTask).ConfigureAwait(false);
 
         return SnapshotParser.Parse(
-            await clientTask.ConfigureAwait(false),
+            await clientDetailsTask.ConfigureAwait(false),
             await appointmentsTask.ConfigureAwait(false),
             await benefitsTask.ConfigureAwait(false),
             DateTimeOffset.UtcNow);
@@ -274,20 +274,20 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
 
     private static async Task VerifyDeviceAsync(MsdClient client, string csrfToken, CancellationToken ct)
     {
-        var token = await Ui.WorkAsync("Requesting a verification code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
+        var verificationToken = await Ui.WorkAsync("Requesting a verification code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
         Ui.Info("A verification code has been sent to your registered device.");
 
         var wrongCodes = 0;
         var resends = 0;
         while (wrongCodes < MaxCodeAttempts)
         {
-            var input = Ui.Prompt("Enter the verification code (r = resend, blank = cancel)");
-            if (input.Length == 0)
+            var enteredCode = Ui.Prompt("Enter the verification code (r = resend, blank = cancel)");
+            if (enteredCode.Length == 0)
             {
                 throw new UserCancelledException("Verification cancelled.");
             }
 
-            if (input.Equals("r", StringComparison.OrdinalIgnoreCase))
+            if (enteredCode.Equals("r", StringComparison.OrdinalIgnoreCase))
             {
                 if (resends >= MaxResends)
                 {
@@ -296,13 +296,13 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
                 }
 
                 resends++;
-                token = await Ui.WorkAsync("Requesting a new code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
+                verificationToken = await Ui.WorkAsync("Requesting a new code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
                 Ui.Info("A new code has been sent.");
                 continue;
             }
 
-            var accepted = await Ui.WorkAsync("Checking the code", () => client.VerifyDeviceCodeAsync(csrfToken, token, input, ct)).ConfigureAwait(false);
-            if (accepted)
+            var codeAccepted = await Ui.WorkAsync("Checking the code", () => client.VerifyDeviceCodeAsync(csrfToken, verificationToken, enteredCode, ct)).ConfigureAwait(false);
+            if (codeAccepted)
             {
                 Ui.Success("This device is now verified.");
                 return;

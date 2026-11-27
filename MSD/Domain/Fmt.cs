@@ -6,13 +6,13 @@ namespace MSD.Domain;
 internal static class Fmt
 {
     public static string Money(decimal? value) =>
-        value is { } d ? d.ToString("C", NzTime.Culture) : "N/A";
+        value is { } amount ? amount.ToString("C", NzTime.Culture) : "N/A";
 
     public static string Day(DateTimeOffset? value) =>
-        value is { } d ? NzTime.ToNz(d).ToString("ddd d MMM yyyy", NzTime.Culture) : "N/A";
+        value is { } date ? NzTime.ToNz(date).ToString("ddd d MMM yyyy", NzTime.Culture) : "N/A";
 
     public static string Moment(DateTimeOffset? value) =>
-        value is { } d ? NzTime.ToNz(d).ToString("ddd d MMM yyyy, h:mm tt", NzTime.Culture) : "N/A";
+        value is { } date ? NzTime.ToNz(date).ToString("ddd d MMM yyyy, h:mm tt", NzTime.Culture) : "N/A";
 
     /// <summary>
     /// "Tue 1 Dec 2026, 11:30 am" or, when an end time is known, "Tue 1 Dec 2026, 11:30 am - 12:00 pm"
@@ -20,14 +20,14 @@ internal static class Fmt
     /// </summary>
     public static string TimeRange(DateTimeOffset? start, DateTimeOffset? end)
     {
-        if (start is not { } s || end is not { } e || e <= s)
+        if (start is not { } startTime || end is not { } endTime || endTime <= startTime)
         {
             return Moment(start);
         }
 
-        var sameDay = NzTime.ToNz(s).Date == NzTime.ToNz(e).Date;
-        var endText = sameDay ? NzTime.ToNz(e).ToString("h:mm tt", NzTime.Culture) : Moment(e);
-        return $"{Moment(s)} - {endText}";
+        var sameDay = NzTime.ToNz(startTime).Date == NzTime.ToNz(endTime).Date;
+        var endText = sameDay ? NzTime.ToNz(endTime).ToString("h:mm tt", NzTime.Culture) : Moment(endTime);
+        return $"{Moment(startTime)} - {endText}";
     }
 
     /// <summary>"Today", "Tomorrow", "In 3 days", "2 days ago" - by New Zealand calendar day.</summary>
@@ -44,20 +44,22 @@ internal static class Fmt
         };
     }
 
-    public static string Appointment(AppointmentInfo a)
+    public static string Appointment(AppointmentInfo appointment)
     {
-        var sb = new StringBuilder(a.Topic ?? "Appointment");
-        sb.Append(" on ").Append(a.Date is null ? (a.RawDate ?? "N/A") : Moment(a.Date));
-        if (!string.IsNullOrWhiteSpace(a.With))
+        var topic = appointment.Topic ?? "Appointment";
+        var dateText = appointment.Date is null ? (appointment.RawDate ?? "N/A") : Moment(appointment.Date);
+
+        var text = new StringBuilder($"{topic} on {dateText}");
+        if (!string.IsNullOrWhiteSpace(appointment.With))
         {
-            sb.Append(" with ").Append(a.With);
+            text.Append($" with {appointment.With}");
         }
 
-        if (!string.IsNullOrWhiteSpace(a.Location))
+        if (!string.IsNullOrWhiteSpace(appointment.Location))
         {
-            sb.Append(" at ").Append(a.Location);
+            text.Append($" at {appointment.Location}");
         }
 
-        return sb.ToString();
+        return text.ToString();
     }
 }

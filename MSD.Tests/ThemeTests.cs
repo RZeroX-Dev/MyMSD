@@ -57,7 +57,7 @@ public class ThemeTests
 
         theme.Panel(null, ConsoleColor.Cyan, [[new Seg("hello")]]);
 
-        Assert.Equal("+" + new string('-', 38) + "+", Lines(writer)[0]);
+        Assert.Equal($"+{new string('-', 38)}+", Lines(writer)[0]);
     }
 
     [Fact]

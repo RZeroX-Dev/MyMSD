@@ -77,8 +77,8 @@ internal static class SnapshotParser
         {
             var parts = lines
                 .Select(Js.Str)
-                .Where(l => !string.IsNullOrWhiteSpace(l))
-                .Select(l => l!.Trim())
+                .Where(line => !string.IsNullOrWhiteSpace(line))
+                .Select(line => line!.Trim())
                 .ToList();
             return parts.Count == 0 ? null : string.Join(", ", parts);
         }
