@@ -9,7 +9,7 @@ internal sealed class Options
     public bool Plain { get; private set; }
     public bool Help { get; private set; }
 
-    /// <summary>null = decide automatically (pause at the end unless output is redirected).</summary>
+    /// <summary>null = decide automatically (on Windows, pause at the end unless output is redirected; never on other systems).</summary>
     public bool? Pause { get; private set; }
 
     public const string HelpText = """
@@ -25,7 +25,7 @@ internal sealed class Options
           --plain           No colour, boxes or spinner (also automatic when output is redirected
                             or TERM=dumb; NO_COLOR turns off colour only)
           --pause           Always wait for a key press before exiting
-          --no-pause        Never wait for a key press (by default it waits, unless output is redirected)
+          --no-pause        Never wait for a key press (on Windows it waits by default, unless output is redirected)
           -h, --help        Show this help
 
         Exit codes: 0 ok, 2 not set up, 3 device needs verifying, 4 service/network problem,
