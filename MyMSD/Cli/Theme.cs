@@ -7,7 +7,7 @@ internal readonly record struct Seg(string Text, ConsoleColor? Color = null);
 
 /// <summary>
 /// Everything about how output looks: colours, box-drawing and status glyphs, with plain-ASCII
-/// fallbacks. Uses only <see cref="ConsoleColor"/>, so it works in any Windows console (no ANSI/VT needed).
+/// fallbacks. Uses only <see cref="ConsoleColor"/>, so it works in any console on Windows, Linux or macOS (no ANSI/VT needed).
 /// There is one theme for stdout (the report) and one for stderr (progress, prompts, messages),
 /// because either can be redirected independently.
 /// </summary>

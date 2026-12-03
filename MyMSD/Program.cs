@@ -65,9 +65,10 @@ internal static class Program
         logger.LogInformation("Finished with exit code {ExitCode} in {ElapsedMilliseconds} ms.", exitCode, stopwatch.ElapsedMilliseconds);
         Log.CloseAndFlush();
 
-        // Wait for a key so a double-clicked window doesn't vanish. By default only in a live terminal
-        // (not when output is redirected, e.g. `--json > file`); --pause / --no-pause override that.
-        var pause = options.Pause ?? !Console.IsOutputRedirected;
+        // Wait for a key so a double-clicked window doesn't vanish. That only happens on Windows, so by
+        // default we pause only there, and only in a live terminal (not when output is redirected, e.g.
+        // `--json > file`); --pause / --no-pause override that.
+        var pause = options.Pause ?? (OperatingSystem.IsWindows() && !Console.IsOutputRedirected);
         if (pause && !Console.IsInputRedirected)
         {
             Console.Error.WriteLine();
