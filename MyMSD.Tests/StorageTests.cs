@@ -24,6 +24,7 @@ public sealed class StorageTests : IDisposable
             ClientNumber = "123456789",
             DateOfBirth = "01/02/1990",
             Pin = "654321",
+            RememberPin = true,
         };
 
         store.Save(settings);
@@ -56,6 +57,25 @@ public sealed class StorageTests : IDisposable
         Assert.NotNull(loaded);
         Assert.Equal("", loaded!.Pin);
         Assert.True(loaded.IsComplete); // no PIN is fine when we are going to ask for it
+    }
+
+    [Fact]
+    public void Pin_is_not_remembered_by_default()
+    {
+        Assert.False(new Settings().RememberPin);
+    }
+
+    [Fact]
+    public void Saved_pin_is_ignored_when_the_file_does_not_say_to_remember_it()
+    {
+        var path = PathFor("settings.json");
+        File.WriteAllText(path, """{ "clientNumber": "1", "dateOfBirth": "01/02/1990", "pin": "654321" }""");
+
+        var loaded = new SettingsStore(path).Load();
+
+        Assert.NotNull(loaded);
+        Assert.False(loaded!.RememberPin);
+        Assert.Equal("", loaded.Pin);
     }
 
     [Fact]

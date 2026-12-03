@@ -16,7 +16,7 @@ internal static class AppInfo
 
         if (string.IsNullOrWhiteSpace(informationalVersion))
         {
-            return "1.0.0";
+            return "1.1.0";
         }
 
         // "1.0.0+abc123" -> "1.0.0"

@@ -8,7 +8,7 @@ A small console tool that signs in to **your own** MyMSD account and shows your 
 dotnet run --project MyMSD -- --setup
 ```
 
-Setup asks for your client number, date of birth and whether to save your PIN (typed as bullets), then signs in and asks for the verification code MyMSD sends you. After that, just run `MyMSD` to see where things stand.
+Setup asks for your client number, date of birth and whether to save your PIN (typed as bullets; the default is No), then signs in and asks for the verification code MyMSD sends you. After that, just run `MyMSD` to see where things stand.
 
 ## What it looks like
 
@@ -81,7 +81,7 @@ The first run only records a baseline and reports nothing. `--reset` deletes the
 Each run writes to a daily log file in the `logs` folder inside the data folder (see [Where things are stored](#where-things-are-stored)) using Serilog. Log files use the `mymsd-yyyyMMdd.log` naming pattern and the 14 most recent daily files are retained. The application uses Microsoft `ILogger<T>` interfaces, with Serilog providing the file sink.
 
 ```
-2026-11-24 20:51:03.412 +13:00 [INF] MyMSD 1.0.0 starting.
+2026-11-24 20:51:03.412 +13:00 [INF] MyMSD 1.1.0 starting.
 2026-11-24 20:51:04.100 +13:00 [INF] Signed in.
 2026-11-24 20:51:05.002 +13:00 [INF] Loaded 1 benefit(s) and 1 appointment(s).
 2026-11-24 20:51:05.003 +13:00 [INF] 1 change(s) since the last run.
@@ -112,7 +112,7 @@ Everything is in one folder in your local (non-roaming) profile, so it does not 
 | `last-snapshot.json` | the last result (amounts, dates, appointments) for change detection |
 | `logs` folder | the daily log files described above |
 
-**If you don't want your PIN on disk**, answer No to "Save your PIN on this computer?" in `--setup` (or set `"rememberPin": false`). You'll be asked for it each run. The device cookie is still saved, so someone with your files could skip the code step but would still need your PIN.
+**Your PIN is not saved by default.** `--setup` asks "Save your PIN on this computer?" and the default answer is No, so you'll be asked for it each run. Answer Yes (or set `"rememberPin": true`) if you would rather not type it each time, or if you run MyMSD unattended, for example from Task Scheduler or cron, where it can't ask you. With the PIN saved, runs need no typing at all, because the saved device cookie already skips the verification code. The trade-off is that the PIN sits on disk in plain text. The device cookie is saved either way, so if the PIN is not saved, someone with your files could skip the code step but would still need your PIN.
 
 If you ever think the files were exposed, change your PIN on MyMSD, then run `MyMSD --reset`.
 
@@ -128,6 +128,8 @@ If you ever think the files were exposed, change your PIN on MyMSD, then run `My
   "rememberPin": true
 }
 ```
+
+This example is for someone who chose to save their PIN. By default `rememberPin` is `false` and `pin` is empty. A file that doesn't contain `rememberPin` is treated as `false`, so any `pin` in it is ignored.
 
 Type the date of birth as day/month/year, the way you do on the MyMSD login page. It is sent to MyMSD as `1997-03-20`. Dashes, dots, `20 Mar 1997` and `1997-03-20` are also accepted. Slash dates are always read day-first.
 
