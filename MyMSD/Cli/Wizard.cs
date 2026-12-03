@@ -34,7 +34,7 @@ internal static class Wizard
         }
 
         settings.RememberPin = Ui.Confirm(
-            "Save your PIN on this computer? (If No, you'll be asked for it each time)",
+            "Save your PIN on this computer? (Yes means you won't be asked each run; No is safer)",
             settings.RememberPin);
 
         if (settings.RememberPin)

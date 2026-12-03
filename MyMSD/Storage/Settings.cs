@@ -14,10 +14,10 @@ internal sealed class Settings
     public string Pin { get; set; } = "";
 
     /// <summary>
+    /// false (the default): nothing is saved and you are asked for the PIN each run.
     /// true: the PIN is saved so you aren't asked for it each run.
-    /// false: nothing is saved and you are asked for the PIN each run.
     /// </summary>
-    public bool RememberPin { get; set; } = true;
+    public bool RememberPin { get; set; } = false;
 
     [JsonIgnore]
     public bool IsComplete =>
