@@ -20,19 +20,19 @@ internal static class SafeJson
 {
     /// <summary>Returns a property of an object node, or null for anything else (never throws).</summary>
     public static JsonNode? Property(JsonNode? node, string key) =>
-        node is JsonObject obj && obj.TryGetPropertyValue(key, out var value) ? value : null;
+        node is JsonObject jsonObject && jsonObject.TryGetPropertyValue(key, out var value) ? value : null;
 
     /// <summary>String or number (or bool) rendered as text; null for objects, arrays and nulls.</summary>
     public static string? AsString(JsonNode? node) => node switch
     {
         null => null,
-        JsonValue v when v.TryGetValue<string>(out var s) => s,
-        JsonValue v => v.ToJsonString(),
+        JsonValue jsonValue when jsonValue.TryGetValue<string>(out var text) => text,
+        JsonValue jsonValue => jsonValue.ToJsonString(),
         _ => null,
     };
 
     public static decimal? AsDecimal(JsonNode? node) =>
-        decimal.TryParse(AsString(node), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) ? d : null;
+        decimal.TryParse(AsString(node), NumberStyles.Number, CultureInfo.InvariantCulture, out var number) ? number : null;
 
     public static JsonNode? TryParse(string? body)
     {

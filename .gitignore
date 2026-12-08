@@ -424,3 +424,8 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Code coverage output (Microsoft.Testing.Extensions.CodeCoverage / ReportGenerator)
+TestResults/
+coverage-report/
+*.cobertura.xml

@@ -40,4 +40,17 @@ public sealed class LoggingConfigurationTests : IDisposable
         using var verboseLogger = LoggingConfiguration.CreateLogger(_directory, verbose: true);
         Assert.True(verboseLogger.IsEnabled(LogEventLevel.Debug));
     }
+
+    [Fact]
+    public void On_linux_and_macos_the_log_folder_is_private_to_its_owner()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            using var logger = LoggingConfiguration.CreateLogger(_directory, verbose: false);
+
+            Assert.Equal(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(_directory));
+        }
+    }
 }

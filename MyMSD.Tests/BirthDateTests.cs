@@ -51,9 +51,9 @@ public class BirthDateTests
     [Fact]
     public void Login_request_body_matches_what_the_website_sends()
     {
-        BirthDate.TryNormalize("20/03/1997", Today, out var dob);
+        BirthDate.TryNormalize("20/03/1997", Today, out var dateOfBirth);
 
-        var json = JsonSerializer.Serialize(MyMsdClient.LoginBody("121212121", dob, "9555"));
+        var json = JsonSerializer.Serialize(MyMsdClient.LoginBody("121212121", dateOfBirth, "9555"));
 
         Assert.Equal(
             """{"clientNumber":"121212121","dateOfBirth":"1997-03-20","pin":"9555","rememberMe":"false","csrfToken":null}""",

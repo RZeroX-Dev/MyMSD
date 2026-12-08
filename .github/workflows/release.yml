@@ -1,0 +1,112 @@
+name: Release
+
+# Push a tag like v1.2.0 to build, test and publish a release with downloads for
+# Windows, Linux and macOS. GitHub writes the release notes from the merged pull requests.
+#
+#   git tag v1.2.0
+#   git push origin v1.2.0
+#
+# A tag with a dash in it, such as v1.2.0-rc.1, is marked as a pre-release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            rids: win-x64
+          - os: ubuntu-latest
+            rids: linux-x64
+          - os: macos-latest
+            rids: osx-arm64 osx-x64
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test --configuration Release
+
+      # The version the programs report comes from the tag, so v1.2.0 gives 1.2.0.
+      - name: Publish
+        shell: bash
+        env:
+          RIDS: ${{ matrix.rids }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          for rid in $RIDS; do
+            dotnet publish MyMSD \
+              --configuration Release \
+              --runtime "$rid" \
+              --self-contained true \
+              -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true \
+              -p:Version="${REF_NAME#v}" \
+              --output "publish/$rid"
+          done
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Compress-Archive -Path publish\win-x64\* -DestinationPath "dist\MyMSD-$env:REF_NAME-win-x64.zip"
+
+      # Built on the same system it is packaged on, so the "executable" permission is kept.
+      - name: Package (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          mkdir dist
+          for dir in publish/*/; do
+            rid=$(basename "$dir")
+            tar -czf "dist/MyMSD-$REF_NAME-$rid.tar.gz" -C "$dir" .
+          done
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Create GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          FLAGS=()
+          if [[ "$REF_NAME" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "$REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "MyMSD $REF_NAME" \
+            --generate-notes \
+            "${FLAGS[@]}"

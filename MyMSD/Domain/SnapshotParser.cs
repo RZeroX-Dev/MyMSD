@@ -29,7 +29,7 @@ internal static class SnapshotParser
 
                 var label = BenefitLabelKeys
                     .Select(key => SafeJson.AsString(SafeJson.Property(item, key)))
-                    .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))
+                    .FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate))
                     ?? $"Benefit {index}";
 
                 benefitList.Add(new BenefitInfo(

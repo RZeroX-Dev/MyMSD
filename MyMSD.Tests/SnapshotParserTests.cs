@@ -72,13 +72,13 @@ public class SnapshotParserTests
     {
         var snapshot = SnapshotParser.Parse(null, JsonNode.Parse(RealShapedAppointmentJson), null, Now);
 
-        var a = Assert.Single(snapshot.Appointments);
-        Assert.Equal("350372", a.Id);
-        Assert.Equal(new DateTime(2026, 12, 1, 11, 30, 0), a.Date!.Value.DateTime);
-        Assert.Equal(new DateTime(2026, 12, 1, 12, 0, 0), a.EndDate!.Value.DateTime);
-        Assert.Equal("Linwood Community Link", a.Location);
-        Assert.Equal("Linwood, Christchurch", a.Address);
-        Assert.Null(a.With);
+        var appointment = Assert.Single(snapshot.Appointments);
+        Assert.Equal("350372", appointment.Id);
+        Assert.Equal(new DateTime(2026, 12, 1, 11, 30, 0), appointment.Date!.Value.DateTime);
+        Assert.Equal(new DateTime(2026, 12, 1, 12, 0, 0), appointment.EndDate!.Value.DateTime);
+        Assert.Equal("Linwood Community Link", appointment.Location);
+        Assert.Equal("Linwood, Christchurch", appointment.Address);
+        Assert.Null(appointment.With);
     }
 
     [Fact]
@@ -89,5 +89,62 @@ public class SnapshotParserTests
         Assert.Empty(snapshot.Benefits);
         Assert.Empty(snapshot.Appointments);
         Assert.Null(snapshot.TrafficLight);
+    }
+
+    [Fact]
+    public void Benefit_label_comes_from_the_first_field_that_has_text()
+    {
+        var benefits = JsonNode.Parse("""{ "benefits": [ { "benefitName": "  ", "name": "Chosen name", "type": "Other" } ] }""");
+
+        var snapshot = SnapshotParser.Parse(null, null, benefits, Now);
+
+        Assert.Equal("Chosen name", Assert.Single(snapshot.Benefits).Label);
+    }
+
+    [Fact]
+    public void Empty_entries_in_the_lists_are_skipped()
+    {
+        var benefits = JsonNode.Parse("""{ "benefits": [ null, { "name": "Example benefit" } ] }""");
+        var appointments = JsonNode.Parse("""{ "appointments": [ null, { "id": "1", "topic": "Example topic" } ] }""");
+
+        var snapshot = SnapshotParser.Parse(null, appointments, benefits, Now);
+
+        Assert.Equal("Example benefit", Assert.Single(snapshot.Benefits).Label);
+        Assert.Equal("1", Assert.Single(snapshot.Appointments).Id);
+    }
+
+    [Fact]
+    public void Appointment_without_an_id_is_identified_by_its_date_and_topic()
+    {
+        var appointments = JsonNode.Parse("""{ "appointments": [ { "date": "2026-12-01 11:30", "topic": "Example topic" } ] }""");
+
+        var appointment = Assert.Single(SnapshotParser.Parse(null, appointments, null, Now).Appointments);
+
+        Assert.Equal("2026-12-01 11:30|Example topic", appointment.Id);
+    }
+
+    [Fact]
+    public void A_date_that_cannot_be_read_is_kept_as_the_original_text()
+    {
+        var appointments = JsonNode.Parse("""{ "appointments": [ { "id": "1", "date": "sometime soon" } ] }""");
+
+        var appointment = Assert.Single(SnapshotParser.Parse(null, appointments, null, Now).Appointments);
+
+        Assert.Null(appointment.Date);
+        Assert.Equal("sometime soon", appointment.RawDate);
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "Office", "address": "  1 Example Street  " }""", "1 Example Street")]
+    [InlineData("""{ "name": "Office", "address": [ " Linwood ", "", "Christchurch" ] }""", "Linwood, Christchurch")]
+    [InlineData("""{ "name": "Office", "address": [ "", "  " ] }""", null)]
+    [InlineData("""{ "name": "Office" }""", null)]
+    public void Address_is_tidied_up(string locationJson, string? expected)
+    {
+        var appointments = JsonNode.Parse($$"""{ "appointments": [ { "id": "1", "location": {{locationJson}} } ] }""");
+
+        var appointment = Assert.Single(SnapshotParser.Parse(null, appointments, null, Now).Appointments);
+
+        Assert.Equal(expected, appointment.Address);
     }
 }

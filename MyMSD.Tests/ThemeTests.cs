@@ -85,4 +85,75 @@ public class ThemeTests
         Assert.Equal(OverlongWord, Theme.Wrap("abcdefghijkl", 5).ToArray());
         Assert.Empty(Theme.Wrap("   ", 5).ToArray());
     }
+
+    [Fact]
+    public void Plain_theme_covers_every_glyph_with_ascii()
+    {
+        var (theme, _) = Make(unicode: false);
+
+        Assert.False(theme.Unicode);
+        Assert.Equal("*", theme.Dot);
+        Assert.Equal("!", theme.Warn);
+        Assert.Equal("-", theme.Sep);
+        Assert.Equal("*", theme.Mask);
+        Assert.Equal("...", theme.Ellipsis);
+        Assert.Equal("|", theme.Vertical);
+        Assert.Equal("+", theme.TopLeft);
+    }
+
+    [Fact]
+    public void Unicode_theme_uses_single_character_glyphs_so_the_box_widths_add_up()
+    {
+        var (theme, _) = Make(unicode: true);
+
+        string[] glyphs =
+        [
+            theme.TopLeft, theme.TopRight, theme.BottomLeft, theme.BottomRight, theme.Vertical,
+            theme.Dot, theme.Ok, theme.Fail, theme.Warn, theme.Sep, theme.Ellipsis, theme.Mask,
+        ];
+
+        Assert.True(theme.Unicode);
+        Assert.All(glyphs, glyph => Assert.Equal(1, glyph.Length));
+        Assert.All(theme.SpinnerFrames, frame => Assert.Equal(1, frame.Length));
+        Assert.Equal("\u2713", theme.Ok);
+        Assert.Equal("\u2717", theme.Fail);
+        Assert.Equal("\u2026", theme.Ellipsis);
+        Assert.Equal('\u2500', theme.Horizontal);
+    }
+
+    [Fact]
+    public void A_line_made_of_several_pieces_is_cut_part_way_through_a_piece()
+    {
+        var (theme, writer) = Make(unicode: false); // 40 wide, so 36 usable columns
+
+        theme.Panel(null, ConsoleColor.Cyan, [[new Seg(new string('a', 30)), new Seg(new string('b', 30))]]);
+
+        var line = Lines(writer)[1];
+        Assert.Equal(40, line.Length);
+        Assert.Contains(new string('a', 30) + "bbb...", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Pieces_after_the_cut_are_dropped()
+    {
+        var (theme, writer) = Make(unicode: false);
+
+        theme.Panel(null, ConsoleColor.Cyan, [[new Seg(new string('x', 50)), new Seg("never shown")]]);
+
+        var line = Lines(writer)[1];
+        Assert.Equal(40, line.Length);
+        Assert.DoesNotContain("never shown", line, StringComparison.Ordinal);
+        Assert.Contains(new string('x', 33) + "...", line, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Coloured_text_is_still_written_in_full()
+    {
+        var writer = new StringWriter();
+        var theme = new Theme(color: true, unicode: false, writer: writer, width: 40);
+
+        theme.WriteLine(new Seg("red", ConsoleColor.Red), new Seg(" and plain"));
+
+        Assert.Equal($"red and plain{Environment.NewLine}", writer.ToString());
+    }
 }

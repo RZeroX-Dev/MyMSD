@@ -47,11 +47,11 @@ internal static partial class NzTime
 
     private static TimeZoneInfo FindZone()
     {
-        foreach (var id in new[] { "Pacific/Auckland", "New Zealand Standard Time" })
+        foreach (var zoneId in new[] { "Pacific/Auckland", "New Zealand Standard Time" })
         {
             try
             {
-                return TimeZoneInfo.FindSystemTimeZoneById(id);
+                return TimeZoneInfo.FindSystemTimeZoneById(zoneId);
             }
             catch (TimeZoneNotFoundException)
             {

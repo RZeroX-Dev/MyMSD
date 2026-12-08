@@ -5,6 +5,8 @@ using Xunit;
 
 namespace MyMSD.Tests;
 
+// Two of these tests make the program print a warning, so they share the console with the tests that capture it.
+[Collection("Console")]
 public sealed class StorageTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"mymsd-tests-{Guid.NewGuid():N}");
@@ -184,5 +186,76 @@ public sealed class StorageTests : IDisposable
         File.WriteAllText(path, "not json at all");
 
         Assert.Null(new DeviceStore(path).Load());
+    }
+
+    [Fact]
+    public void Snapshot_that_was_never_saved_loads_as_null()
+    {
+        Assert.Null(new SnapshotStore(PathFor("never-saved.json")).Load());
+    }
+
+    [Fact]
+    public void Deleting_the_snapshot_removes_the_file_and_is_safe_to_repeat()
+    {
+        var path = PathFor("last-snapshot.json");
+        var store = new SnapshotStore(path);
+        store.Save(new Snapshot(DateTimeOffset.UnixEpoch, [], [], null));
+        Assert.True(File.Exists(path));
+
+        store.Delete();
+        store.Delete();
+
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void Device_file_without_a_usable_cookie_is_treated_as_not_verified()
+    {
+        var path = PathFor("device.json");
+        var store = new DeviceStore(path);
+
+        File.WriteAllText(path, "null");
+        Assert.Null(store.Load());
+
+        File.WriteAllText(path, """{ "verifiedDeviceCookie": "   " }""");
+        Assert.Null(store.Load());
+
+        Assert.Null(new DeviceStore(PathFor("no-device-file.json")).Load());
+    }
+
+    [Fact]
+    public void Clearing_when_there_is_no_device_file_does_nothing()
+    {
+        var exception = Record.Exception(() => new DeviceStore(PathFor("no-device-file.json")).Clear());
+
+        Assert.Null(exception);
+    }
+
+    [Fact]
+    public void Hand_edited_settings_with_explicit_nulls_load_as_empty_text()
+    {
+        var path = PathFor("settings.json");
+        File.WriteAllText(path, """{ "clientNumber": null, "dateOfBirth": null, "pin": null, "rememberPin": true }""");
+
+        var loaded = new SettingsStore(path).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal("", loaded!.ClientNumber);
+        Assert.Equal("", loaded.DateOfBirth);
+        Assert.Equal("", loaded.Pin);
+        Assert.True(loaded.RememberPin);
+    }
+
+    [Fact]
+    public void A_settings_file_containing_just_null_loads_as_the_defaults()
+    {
+        var path = PathFor("settings.json");
+        File.WriteAllText(path, "null");
+
+        var loaded = new SettingsStore(path).Load();
+
+        Assert.NotNull(loaded);
+        Assert.False(loaded!.IsComplete);
+        Assert.False(loaded.RememberPin);
     }
 }
