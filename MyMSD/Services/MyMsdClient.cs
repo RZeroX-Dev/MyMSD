@@ -19,20 +19,43 @@ internal sealed class MyMsdClient : IDisposable
     private static readonly Uri BaseUri = new("https://my.msd.govt.nz");
     private const int MaxGetAttempts = 3;
 
-    private const string LoginRejectedAdvice =
-        "Check your client number, date of birth and PIN with `MyMSD --setup`. Repeated wrong PINs can lock your account, so don't retry in a loop.";
+    // The version comes from <Version> in MyMSD.csproj (or -p:Version when publishing a release).
+    private static readonly string UserAgent = $"MyMSD/{typeof(MyMsdClient).Assembly.GetName().Version!.ToString(3)}";
 
-    private readonly CookieContainer _cookies = new();
+    private const string LoginRejectedAdvice =
+        "Check your client number, date of birth and PIN by running `MyMSD --setup`. Repeated wrong PINs can lock your account, so don't keep retrying.";
+
+    private readonly CookieContainer _cookies;
     private readonly HttpClient _http;
     private readonly ILogger<MyMsdClient> _logger;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     /// <param name="verifiedDeviceCookie">The saved device cookie, if any.</param>
-    public MyMsdClient(string? verifiedDeviceCookie, ILogger<MyMsdClient> logger)
+    /// <param name="logger">Where events are logged.</param>
+    /// <param name="handler">
+    /// How requests are sent. Normally null (a real connection with cookie handling). Tests pass a fake
+    /// so that nothing touches the network.
+    /// </param>
+    /// <param name="delay">How to wait between retries. Normally null (a real delay); tests pass one that returns at once.</param>
+    /// <param name="cookies">
+    /// The cookie jar. Normally null (a new one). It is only connected to the requests when no
+    /// <paramref name="handler"/> is given, so a test that passes both plays the part of the server's Set-Cookie itself.
+    /// </param>
+    public MyMsdClient(
+        string? verifiedDeviceCookie,
+        ILogger<MyMsdClient> logger,
+        HttpMessageHandler? handler = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        CookieContainer? cookies = null)
     {
         _logger = logger;
-        var handler = new HttpClientHandler { CookieContainer = _cookies, UseCookies = true };
-        _http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", AppInfo.UserAgent);
+        _delay = delay ?? Task.Delay;
+        _cookies = cookies ?? new CookieContainer();
+        _http = new HttpClient(handler ?? new HttpClientHandler { CookieContainer = _cookies, UseCookies = true })
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+        _http.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", UserAgent);
         _http.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.5");
 
         if (!string.IsNullOrEmpty(verifiedDeviceCookie))
@@ -45,17 +68,17 @@ internal sealed class MyMsdClient : IDisposable
 
     /// <summary>The device cookie as the server currently has it (it may be issued or rotated during a run).</summary>
     public string? VerifiedDeviceCookie =>
-        _cookies.GetCookies(BaseUri).Cast<Cookie>().FirstOrDefault(c => c.Name == "verifiedDeviceCookie")?.Value;
+        _cookies.GetCookies(BaseUri).Cast<Cookie>().FirstOrDefault(cookie => cookie.Name == "verifiedDeviceCookie")?.Value;
 
     /// <summary>The JSON body of the login POST. <paramref name="dateOfBirth"/> must already be yyyy-MM-dd.</summary>
     internal static object LoginBody(string clientNumber, string dateOfBirth, string pin) =>
         new { clientNumber, dateOfBirth, pin, rememberMe = "false", csrfToken = (string?)null };
 
     /// <param name="dateOfBirth">In the format the website sends: yyyy-MM-dd (see <see cref="BirthDate"/>).</param>
-    public async Task LoginAsync(string clientNumber, string dateOfBirth, string pin, CancellationToken ct)
+    public async Task LoginAsync(string clientNumber, string dateOfBirth, string pin, CancellationToken cancellationToken)
     {
         using var request = Build(HttpMethod.Post, "/session/login/pin", LoginBody(clientNumber, dateOfBirth, pin), browserStyle: true);
-        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        var (status, responseBody) = await SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         if (status is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized
             or HttpStatusCode.Forbidden or HttpStatusCode.UnprocessableEntity)
@@ -70,20 +93,20 @@ internal sealed class MyMsdClient : IDisposable
     }
 
     /// <summary>Returns the CSRF token needed for device verification (null if the response had none).</summary>
-    public async Task<string?> GetCsrfTokenAsync(CancellationToken ct)
+    public async Task<string?> GetCsrfTokenAsync(CancellationToken cancellationToken)
     {
         using var request = Build(HttpMethod.Get, "/rest/session", null, browserStyle: true);
-        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        var (status, responseBody) = await SendAsync(request, cancellationToken).ConfigureAwait(false);
         EnsureSuccess("Session lookup", status, responseBody);
         return SafeJson.AsString(SafeJson.Property(SafeJson.TryParse(responseBody), "csrfToken"));
     }
 
     /// <summary>Asks MyMSD to send a verification code. Returns the token to pass back with the code.</summary>
-    public async Task<string> SendDeviceCodeAsync(string csrfToken, CancellationToken ct)
+    public async Task<string> SendDeviceCodeAsync(string csrfToken, CancellationToken cancellationToken)
     {
         var requestBody = new { verifyUsing = "", token = "", rememberDevice = true, csrfToken };
         using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/send-code", requestBody, browserStyle: true);
-        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        var (status, responseBody) = await SendAsync(request, cancellationToken).ConfigureAwait(false);
         EnsureSuccess("Sending the verification code", status, responseBody);
 
         return SafeJson.AsString(SafeJson.Property(SafeJson.TryParse(responseBody), "token"))
@@ -91,11 +114,11 @@ internal sealed class MyMsdClient : IDisposable
     }
 
     /// <summary>True if the code was accepted, false if it was wrong. Anything else throws.</summary>
-    public async Task<bool> VerifyDeviceCodeAsync(string csrfToken, string token, string code, CancellationToken ct)
+    public async Task<bool> VerifyDeviceCodeAsync(string csrfToken, string token, string code, CancellationToken cancellationToken)
     {
         var requestBody = new { code, token, rememberDevice = true, csrfToken };
         using var request = Build(HttpMethod.Post, "/rest/logon/verifydevice/verify-code", requestBody, browserStyle: true);
-        var (status, responseBody) = await SendAsync(request, ct).ConfigureAwait(false);
+        var (status, responseBody) = await SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         if ((int)status is >= 200 and < 300)
         {
@@ -112,9 +135,9 @@ internal sealed class MyMsdClient : IDisposable
     }
 
     /// <summary>GET a data endpoint (retries network errors and 5xx a couple of times).</summary>
-    public async Task<JsonNode?> GetDataAsync(string path, CancellationToken ct)
+    public async Task<JsonNode?> GetDataAsync(string path, CancellationToken cancellationToken)
     {
-        var (status, responseBody) = await GetWithRetryAsync(path, ct).ConfigureAwait(false);
+        var (status, responseBody) = await GetWithRetryAsync(path, cancellationToken).ConfigureAwait(false);
 
         if (status == HttpStatusCode.Forbidden)
         {
@@ -129,35 +152,35 @@ internal sealed class MyMsdClient : IDisposable
         EnsureSuccess($"Request to {path}", status, responseBody);
 
         return SafeJson.TryParse(responseBody)
-            ?? throw new MyMsdApiException($"MyMSD returned something that is not JSON for {path}. The website may have changed.");
+            ?? throw new MyMsdApiException($"MyMSD returned a response that is not JSON for {path}. The website may have changed.");
     }
 
     public void Dispose() => _http.Dispose();
 
-    private async Task<(HttpStatusCode Status, string Body)> GetWithRetryAsync(string path, CancellationToken ct)
+    private async Task<(HttpStatusCode Status, string Body)> GetWithRetryAsync(string path, CancellationToken cancellationToken)
     {
         for (var attempt = 1; ; attempt++)
         {
             try
             {
                 using var request = Build(HttpMethod.Get, path, null, browserStyle: false);
-                var result = await SendAsync(request, ct).ConfigureAwait(false);
+                var result = await SendAsync(request, cancellationToken).ConfigureAwait(false);
                 if ((int)result.Status >= 500 && attempt < MaxGetAttempts)
                 {
                     _logger.LogWarning("GET {Path} returned HTTP {StatusCode}; retrying (attempt {Attempt} of {MaxAttempts}).", path, (int)result.Status, attempt + 1, MaxGetAttempts);
-                    await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct).ConfigureAwait(false);
+                    await _delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
                 return result;
             }
             catch (Exception ex) when (attempt < MaxGetAttempts
-                && !ct.IsCancellationRequested
+                && !cancellationToken.IsCancellationRequested
                 && (ex is HttpRequestException or TaskCanceledException))
             {
                 _logger.LogWarning(ex, "GET {Path} failed; retrying (attempt {Attempt} of {MaxAttempts}).", path, attempt + 1, MaxGetAttempts);
                 Ui.Verbose("Retrying", $"{path}: {ex.Message}");
-                await Task.Delay(TimeSpan.FromSeconds(attempt * 2), ct).ConfigureAwait(false);
+                await _delay(TimeSpan.FromSeconds(attempt * 2), cancellationToken).ConfigureAwait(false);
             }
         }
     }
@@ -190,14 +213,14 @@ internal sealed class MyMsdClient : IDisposable
         return request;
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    private async Task<(HttpStatusCode Status, string Body)> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath;
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            using var response = await _http.SendAsync(request, ct).ConfigureAwait(false);
-            var responseBody = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
             // Only the method, path, status and timing are logged, never headers or bodies.
             if (_logger.IsEnabled(LogLevel.Debug))
@@ -222,20 +245,22 @@ internal sealed class MyMsdClient : IDisposable
     private static string? ErrorCode(string responseBody) =>
         SafeJson.AsString(SafeJson.Property(SafeJson.Property(SafeJson.TryParse(responseBody), "error"), "code"));
 
-    private static void EnsureSuccess(string what, HttpStatusCode status, string responseBody)
+    /// <summary>Does nothing for a 2xx answer; otherwise throws an error that names the <paramref name="operation"/> that failed.</summary>
+    /// <param name="operation">What was being attempted, worded to fit before "failed", e.g. "Login" or "Request to /rest/client".</param>
+    private static void EnsureSuccess(string operation, HttpStatusCode statusCode, string responseBody)
     {
-        if ((int)status is >= 200 and < 300)
+        if ((int)statusCode is >= 200 and < 300)
         {
             return;
         }
 
-        if (status == HttpStatusCode.TooManyRequests)
+        if (statusCode == HttpStatusCode.TooManyRequests)
         {
-            throw new MyMsdApiException($"{what} was refused because MyMSD is rate limiting requests. Try again later.");
+            throw new MyMsdApiException($"{operation} was refused because MyMSD is rate limiting requests. Try again later.");
         }
 
         var errorCode = ErrorCode(responseBody);
         var errorSuffix = errorCode is null ? "" : $" ({errorCode})";
-        throw new MyMsdApiException($"{what} failed: HTTP {(int)status} {status}{errorSuffix}.");
+        throw new MyMsdApiException($"{operation} failed: HTTP {(int)statusCode} {statusCode}{errorSuffix}.");
     }
 }

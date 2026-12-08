@@ -17,7 +17,7 @@ internal static class ConsoleReport
             null,
             ConsoleColor.Cyan,
             [
-                [new Seg("MyMSD", ConsoleColor.Cyan), new Seg($"  {theme.Sep}  "), new Seg("MyMSD summary")],
+                [new Seg("MyMSD", ConsoleColor.Cyan), new Seg($"  {theme.Sep}  "), new Seg("Summary")],
                 [new Seg($"Checked {Fmt.Moment(now)}")],
             ]);
 
@@ -155,7 +155,7 @@ internal static class ConsoleReport
         string.IsNullOrWhiteSpace(text) ? new Seg("N/A") : new Seg(text);
 
     private static Seg[] Row(string label, params Seg[] value) =>
-        [new Seg($"  {label.PadRight(LabelWidth)}"), .. value];
+        [new Seg($"  {label,-LabelWidth}"), .. value];
 
     /// <summary>"Today" or "Tomorrow" is highlighted; everything else uses the normal colour.</summary>
     private static ConsoleColor? RelativeColour(string relative, ConsoleColor highlight) =>

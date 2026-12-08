@@ -1,12 +1,14 @@
 name: CI
 
-# Builds and runs the tests on Windows, Linux and macOS for every push to master
-# and every pull request, so a platform-specific break shows up straight away.
+# Builds and tests on Windows, Linux and macOS for every push to master and every pull request.
 
 on:
   push:
     branches: [master]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -17,9 +19,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
 

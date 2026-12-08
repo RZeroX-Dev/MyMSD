@@ -8,7 +8,7 @@ A small console tool that signs in to **your own** MyMSD account and shows your 
 dotnet run --project MyMSD -- --setup
 ```
 
-Setup asks for your client number, date of birth and whether to save your PIN (typed as bullets; the default is No), then signs in and asks for the verification code MyMSD sends you. After that, just run `MyMSD` to see where things stand.
+Setup asks for your client number, date of birth and whether to save your PIN (the default is No). Your PIN appears as bullets while you type it. Setup then signs in and asks for the verification code that MyMSD sends you. After that, just run `MyMSD` to see where things stand.
 
 ## What it looks like
 
@@ -19,7 +19,7 @@ Progress shows as a spinner that turns into a tick, and the result is laid out i
 ✓ Loading your details
 
 ╭────────────────────────────────────────────────────────────────╮
-│ MyMSD  ·  MyMSD summary                                        │
+│ MyMSD  ·  Summary                                              │
 │ Checked Tue 24 Nov 2026, 8:51 pm                               │
 ╰────────────────────────────────────────────────────────────────╯
 
@@ -81,7 +81,7 @@ The first run only records a baseline and reports nothing. `--reset` deletes the
 Each run writes to a daily log file in the `logs` folder inside the data folder (see [Where things are stored](#where-things-are-stored)) using Serilog. Log files use the `mymsd-yyyyMMdd.log` naming pattern and the 14 most recent daily files are retained. The application uses Microsoft `ILogger<T>` interfaces, with Serilog providing the file sink.
 
 ```
-2026-11-24 20:51:03.412 +13:00 [INF] MyMSD 1.1.0 starting.
+2026-11-24 20:51:03.412 +13:00 [INF] MyMSD 1.2.0 starting.
 2026-11-24 20:51:04.100 +13:00 [INF] Signed in.
 2026-11-24 20:51:05.002 +13:00 [INF] Loaded 1 benefit(s) and 1 appointment(s).
 2026-11-24 20:51:05.003 +13:00 [INF] 1 change(s) since the last run.
@@ -148,7 +148,7 @@ The application uses the following NuGet packages:
 - **Serilog.Extensions.Logging** to integrate Serilog with Microsoft's `ILogger<T>` abstraction.
 - **Serilog.Sinks.File** to write daily rolling log files.
 
-The test project uses xUnit v3 (`xunit.v3`) and `Microsoft.NET.Test.Sdk` for unit testing.
+The test project uses xUnit v3 (`xunit.v3`) and `Microsoft.NET.Test.Sdk` for unit testing, and `Microsoft.Testing.Extensions.CodeCoverage` for code coverage.
 
 ## First build
 
@@ -158,9 +158,40 @@ Needs the .NET 10 SDK. The same steps work on Windows, Linux and macOS.
 dotnet restore
 dotnet build
 dotnet test
-dotnet publish MyMSD -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
-dotnet publish MyMSD -c Release -r linux-x64 --self-contained false -p:PublishSingleFile=true
-dotnet publish MyMSD -c Release -r osx-arm64 --self-contained false -p:PublishSingleFile=true
+dotnet publish MyMSD -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
+dotnet publish MyMSD -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true
+dotnet publish MyMSD -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true
 ```
 
-Use the `-r` value for the system you are building for: `win-x64`, `linux-x64`, `osx-arm64` (Apple silicon Macs) or `osx-x64` (Intel Macs). The published program needs the .NET 10 runtime installed on that system.
+Use the `-r` value for the system you are building for: `win-x64`, `linux-x64`, `osx-arm64` (Apple silicon Macs) or `osx-x64` (Intel Macs). The published program includes the .NET runtime, so nothing needs to be installed to run it (the downloads on the Releases page are built this way). Use `--self-contained false` instead for a much smaller file that needs the .NET 10 runtime installed.
+
+## Code coverage
+
+```
+dotnet test --coverage --coverage-output-format cobertura
+```
+
+This writes a `*.cobertura.xml` file in a `TestResults` folder. To turn it into a readable HTML report:
+
+```
+dotnet tool install --global dotnet-reportgenerator-globaltool
+reportgenerator -reports:"**/*.cobertura.xml" -targetdir:coverage-report -assemblyfilters:+MyMSD
+```
+
+Then open `coverage-report/index.html`.
+
+## Continuous integration and releases
+
+- `.github/workflows/ci.yml` builds and tests on Windows, Linux and macOS for every push to `master` and every pull request.
+- `.github/workflows/release.yml` makes a release when you push a tag that starts with `v`. It builds and tests on Windows, Linux and macOS, publishes MyMSD for `win-x64`, `linux-x64`, `osx-arm64` and `osx-x64`, and creates a GitHub release with those downloads. GitHub writes the release notes from the merged pull requests. A tag with a dash in it, like `v1.2.0-rc.1`, is marked as a pre-release.
+
+To make a release, first merge everything you want in it to `master`, then update your local copy and tag it:
+
+```
+git switch master
+git pull
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+Pulling first matters: a tag points at the commit you are on when you create it. The published programs take their version from the tag, so `v1.2.0` gives `1.2.0`. Also change `<Version>` in `MyMSD/MyMSD.csproj` to the same number, so builds you make yourself report it too.

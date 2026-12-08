@@ -23,7 +23,13 @@ internal static class Ui
     public static ProgressMode Progress { get; set; } = ProgressMode.Lines;
 
     /// <summary>False when input is redirected or there is no console, so a prompt could never be answered.</summary>
-    public static bool CanPrompt => !Console.IsInputRedirected;
+    public static bool CanPrompt { get; set; } = !Console.IsInputRedirected;
+
+    /// <summary>
+    /// Read a secret as a whole line instead of key by key (which is what shows a bullet per character).
+    /// True whenever input is redirected, since there are no key presses to read then.
+    /// </summary>
+    public static bool SecretsAsLines { get; set; } = Console.IsInputRedirected;
 
     private static Theme Err => Theme.Err;
 
@@ -100,7 +106,7 @@ internal static class Ui
     public static string ReadSecret(string label)
     {
         Err.Write(new Seg("? ", ConsoleColor.Cyan), new Seg(label), new Seg(": "));
-        if (Console.IsInputRedirected)
+        if (SecretsAsLines)
         {
             return (Console.ReadLine() ?? string.Empty).Trim();
         }

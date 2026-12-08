@@ -21,7 +21,7 @@ internal sealed class SnapshotStore(string path)
         }
         catch (JsonException)
         {
-            Ui.Warn("The saved snapshot could not be read; starting a new baseline (no change alerts this run).");
+            Ui.Warn("The saved snapshot could not be read, so this run starts a new baseline and will not report any changes.");
             return null;
         }
     }

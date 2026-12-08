@@ -8,18 +8,36 @@ using MyMSD.Storage;
 
 namespace MyMSD;
 
-internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory loggerFactory)
+/// <param name="options">The command-line options.</param>
+/// <param name="logger">Where this class logs.</param>
+/// <param name="loggerFactory">Used to make the logger for each <see cref="MyMsdClient"/>.</param>
+/// <param name="files">Where the settings, device and snapshot files are. Normally null (the real data folder); tests pass a temporary one.</param>
+/// <param name="clientFactory">
+/// Makes the client for one login session, given the saved device cookie. Normally null (a real
+/// client); tests pass one that talks to a fake server.
+/// </param>
+internal sealed class App(
+    Options options,
+    ILogger<App> logger,
+    ILoggerFactory loggerFactory,
+    AppFiles? files = null,
+    Func<string?, MyMsdClient>? clientFactory = null)
 {
     private const int MaxCodeAttempts = 3;
     private const int MaxResends = 2;
 
-    public async Task<int> RunAsync(CancellationToken ct)
+    private readonly AppFiles _files = files ?? AppFiles.Default;
+
+    private readonly Func<string?, MyMsdClient> _createClient =
+        clientFactory ?? (cookie => new MyMsdClient(cookie, loggerFactory.CreateLogger<MyMsdClient>()));
+
+    public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await RunCoreAsync(ct).ConfigureAwait(false);
+            return await RunCoreAsync(cancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             logger.LogInformation("Run cancelled by the user.");
             Ui.Warn("Cancelled.");
@@ -27,7 +45,11 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         }
         catch (UserCancelledException ex)
         {
-            logger.LogInformation("Run cancelled: {Reason}", ex.Message);
+            if (logger.IsEnabled(LogLevel.Information))
+            {
+                logger.LogInformation("Run cancelled: {Reason}", ex.Message);
+            }
+
             Ui.Warn(ex.Message);
             return ExitCodes.Cancelled;
         }
@@ -58,7 +80,7 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         catch (OperationCanceledException ex)
         {
             logger.LogError(ex, "The request to MyMSD timed out.");
-            Ui.Error("The request to MyMSD timed out.");
+            Ui.Error("The request to MyMSD timed out. Try again in a moment.");
             return ExitCodes.ServiceError;
         }
         catch (HttpRequestException ex)
@@ -83,18 +105,18 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
             }
             else
             {
-                Ui.Status($"Details were written to {AppPaths.LogDir}");
+                Ui.Status($"Details were written to {_files.LogDir}");
             }
 
             return ExitCodes.Error;
         }
     }
 
-    private async Task<int> RunCoreAsync(CancellationToken ct)
+    private async Task<int> RunCoreAsync(CancellationToken cancellationToken)
     {
-        var settingsStore = new SettingsStore(AppPaths.Settings);
-        var deviceStore = new DeviceStore(AppPaths.Device);
-        var snapshotStore = new SnapshotStore(AppPaths.LastSnapshot);
+        var settingsStore = new SettingsStore(_files.Settings);
+        var deviceStore = new DeviceStore(_files.Device);
+        var snapshotStore = new SnapshotStore(_files.LastSnapshot);
 
         if (options.Reset)
         {
@@ -117,7 +139,7 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
             var previousClientNumber = settings?.ClientNumber ?? "";
             settings = Wizard.Run(settings ?? new Settings());
             settingsStore.Save(settings);
-            Ui.Success($"Saved settings to {AppPaths.Settings}");
+            Ui.Success($"Saved settings to {_files.Settings}");
 
             if (previousClientNumber.Length > 0 && previousClientNumber != settings.ClientNumber)
             {
@@ -131,7 +153,7 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         if (!BirthDate.TryNormalize(settings.DateOfBirth, out var dateOfBirth))
         {
             throw new ConfigException(
-                "The date of birth in your settings isn't a valid date. Use day/month/year, for example 20/03/1997 (`MyMSD --setup` to change it).");
+                "The date of birth in your settings isn't a valid date. Use day/month/year, for example 20/03/1997. Run `MyMSD --setup` to change it.");
         }
 
         // If the PIN isn't saved, ask for it now (before any spinner is running).
@@ -151,8 +173,11 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
             }
         }
 
-        var snapshot = await FetchSnapshotAsync(settings, dateOfBirth, pin, deviceStore, loggerFactory, ct).ConfigureAwait(false);
-        logger.LogInformation("Loaded {BenefitCount} benefit(s) and {AppointmentCount} appointment(s).", snapshot.Benefits.Count, snapshot.Appointments.Count);
+        var snapshot = await FetchSnapshotAsync(settings, dateOfBirth, pin, deviceStore, cancellationToken).ConfigureAwait(false);
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation("Loaded {BenefitCount} benefit(s) and {AppointmentCount} appointment(s).", snapshot.Benefits.Count, snapshot.Appointments.Count);
+        }
 
         var previousSnapshot = snapshotStore.Load();
         var changes = ChangeDetector.Diff(previousSnapshot, snapshot);
@@ -162,11 +187,14 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         }
         else
         {
-            logger.LogInformation("{ChangeCount} change(s) since the last run.", changes.Count);
-            foreach (var change in changes)
+            if (logger.IsEnabled(LogLevel.Information))
             {
-                // Summary only: the detail text can contain amounts and appointment information.
-                logger.LogInformation("Change: {ChangeSummary}", change.Summary);
+                logger.LogInformation("{ChangeCount} change(s) since the last run.", changes.Count);
+                foreach (var change in changes)
+                {
+                    // Summary only: the detail text can contain amounts and appointment information.
+                    logger.LogInformation("Change: {ChangeSummary}", change.Summary);
+                }
             }
         }
 
@@ -194,20 +222,20 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
     /// out to be expired (403), it is discarded and - when a person is at the keyboard - verification
     /// is done once more. Never loops more than once.
     /// </summary>
-    private static async Task<Snapshot> FetchSnapshotAsync(
-        Settings settings, string dateOfBirth, string pin, DeviceStore deviceStore, ILoggerFactory loggerFactory, CancellationToken ct)
+    private async Task<Snapshot> FetchSnapshotAsync(
+        Settings settings, string dateOfBirth, string pin, DeviceStore deviceStore, CancellationToken cancellationToken)
     {
         var deviceCookie = deviceStore.Load();
 
         while (true)
         {
             var usedSavedCookie = !string.IsNullOrEmpty(deviceCookie);
-            using var client = new MyMsdClient(deviceCookie, loggerFactory.CreateLogger<MyMsdClient>());
+            using var client = _createClient(deviceCookie);
 
             var csrfToken = await Ui.WorkAsync("Signing in", async () =>
             {
-                await client.LoginAsync(settings.ClientNumber, dateOfBirth, pin, ct).ConfigureAwait(false);
-                return await client.GetCsrfTokenAsync(ct).ConfigureAwait(false);
+                await client.LoginAsync(settings.ClientNumber, dateOfBirth, pin, cancellationToken).ConfigureAwait(false);
+                return await client.GetCsrfTokenAsync(cancellationToken).ConfigureAwait(false);
             }).ConfigureAwait(false);
 
             if (!usedSavedCookie)
@@ -222,7 +250,7 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
                     throw new MyMsdApiException("Could not read the CSRF token from the session response. The website may have changed.");
                 }
 
-                await VerifyDeviceAsync(client, csrfToken, ct).ConfigureAwait(false);
+                await VerifyDeviceAsync(client, csrfToken, cancellationToken).ConfigureAwait(false);
 
                 var issuedCookie = client.VerifiedDeviceCookie;
                 if (!string.IsNullOrEmpty(issuedCookie))
@@ -238,7 +266,7 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
 
             try
             {
-                var snapshot = await Ui.WorkAsync("Loading your details", () => LoadSnapshotAsync(client, ct)).ConfigureAwait(false);
+                var snapshot = await Ui.WorkAsync("Loading your details", () => LoadSnapshotAsync(client, cancellationToken)).ConfigureAwait(false);
 
                 // The server may rotate the cookie; keep the newest one.
                 var latestCookie = client.VerifiedDeviceCookie;
@@ -258,11 +286,11 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
         }
     }
 
-    private static async Task<Snapshot> LoadSnapshotAsync(MyMsdClient client, CancellationToken ct)
+    private static async Task<Snapshot> LoadSnapshotAsync(MyMsdClient client, CancellationToken cancellationToken)
     {
-        var clientDetailsTask = client.GetDataAsync("/rest/client", ct);
-        var appointmentsTask = client.GetDataAsync("/rest/appointments", ct);
-        var benefitsTask = client.GetDataAsync("/rest/benefits/summary", ct);
+        var clientDetailsTask = client.GetDataAsync("/rest/client", cancellationToken);
+        var appointmentsTask = client.GetDataAsync("/rest/appointments", cancellationToken);
+        var benefitsTask = client.GetDataAsync("/rest/benefits/summary", cancellationToken);
         await Task.WhenAll(clientDetailsTask, appointmentsTask, benefitsTask).ConfigureAwait(false);
 
         return SnapshotParser.Parse(
@@ -272,9 +300,9 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
             DateTimeOffset.UtcNow);
     }
 
-    private static async Task VerifyDeviceAsync(MyMsdClient client, string csrfToken, CancellationToken ct)
+    private static async Task VerifyDeviceAsync(MyMsdClient client, string csrfToken, CancellationToken cancellationToken)
     {
-        var verificationToken = await Ui.WorkAsync("Requesting a verification code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
+        var verificationToken = await Ui.WorkAsync("Requesting a verification code", () => client.SendDeviceCodeAsync(csrfToken, cancellationToken)).ConfigureAwait(false);
         Ui.Info("A verification code has been sent to your registered device.");
 
         var wrongCodes = 0;
@@ -296,12 +324,12 @@ internal sealed class App(Options options, ILogger<App> logger, ILoggerFactory l
                 }
 
                 resends++;
-                verificationToken = await Ui.WorkAsync("Requesting a new code", () => client.SendDeviceCodeAsync(csrfToken, ct)).ConfigureAwait(false);
+                verificationToken = await Ui.WorkAsync("Requesting a new code", () => client.SendDeviceCodeAsync(csrfToken, cancellationToken)).ConfigureAwait(false);
                 Ui.Info("A new code has been sent.");
                 continue;
             }
 
-            var codeAccepted = await Ui.WorkAsync("Checking the code", () => client.VerifyDeviceCodeAsync(csrfToken, verificationToken, enteredCode, ct)).ConfigureAwait(false);
+            var codeAccepted = await Ui.WorkAsync("Checking the code", () => client.VerifyDeviceCodeAsync(csrfToken, verificationToken, enteredCode, cancellationToken)).ConfigureAwait(false);
             if (codeAccepted)
             {
                 Ui.Success("This device is now verified.");

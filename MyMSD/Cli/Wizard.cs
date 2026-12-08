@@ -8,9 +8,9 @@ internal static class Wizard
 {
     public static Settings Run(Settings settings)
     {
-        var t = Theme.Err;
+        var theme = Theme.Err;
         Console.Error.WriteLine();
-        t.Panel(
+        theme.Panel(
             "MyMSD setup",
             ConsoleColor.Cyan,
             [
@@ -34,7 +34,7 @@ internal static class Wizard
         }
 
         settings.RememberPin = Ui.Confirm(
-            "Save your PIN on this computer? (Yes means you won't be asked each run; No is safer)",
+            "Save your PIN on this computer? Saving means you won't be asked for it each run, but not saving is safer",
             settings.RememberPin);
 
         if (settings.RememberPin)

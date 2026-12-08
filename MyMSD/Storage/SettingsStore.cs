@@ -24,7 +24,7 @@ internal sealed class SettingsStore(string path)
         }
         catch (JsonException ex)
         {
-            throw new ConfigException($"settings.json could not be read ({ex.Message}). Fix it or run MyMSD --setup.", ex);
+            throw new ConfigException($"settings.json could not be read ({ex.Message}). Fix it, or run `MyMSD --setup` to enter your details again.", ex);
         }
 
         // A hand-edited file may contain explicit nulls.
